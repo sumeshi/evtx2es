@@ -1,4 +1,6 @@
 import json
+from pathlib import Path
+import runpy
 import sys
 
 import pytest
@@ -244,3 +246,37 @@ def test_invalid_pid_is_partial_even_when_all_events_survive(
     (error,) = caught.value.diagnostics
     assert error["field"] == "winlog.event_data.ProcessId"
     assert error["record_id"] == 1
+
+
+@pytest.mark.parametrize("multiprocess", [False, True])
+def test_native_pid_values_have_consistent_numeric_and_text_fields(
+    tmp_path, multiprocess
+):
+    fixture = Path(__file__).parents[1] / ".github/status_fixture.py"
+    create_artifact = runpy.run_path(str(fixture))["create_artifact"]
+    invalid = ["1_2", "0x_1F", "１２３", " 4 ", True, False, {"Value": "n/a"}, None]
+    source = create_artifact(
+        tmp_path, field_name="ProcessId", values=[0, *invalid, "0X10"]
+    )
+    with pytest.raises(api.PartialExtractionError) as caught:
+        api.evtx2json(str(source), multiprocess=multiprocess, chunk_size=3)
+
+    logs = [r["winlog"] for r in caught.value.records]
+    assert [log["event_data"]["ProcessId"] for log in logs] == [
+        0,
+        *([None] * len(invalid)),
+        16,
+    ]
+    assert [log["event_data_original"]["ProcessId"] for log in logs[1:-1]] == [
+        "1_2",
+        "0x_1F",
+        "１２３",
+        " 4 ",
+        "true",
+        "false",
+        '{"Value":"n/a"}',
+        "null",
+    ]
+    diagnostics = caught.value.diagnostics
+    assert [d["record_id"] for d in diagnostics] == list(range(2, len(invalid) + 2))
+    assert all(d["field"] == "winlog.event_data.ProcessId" for d in diagnostics)

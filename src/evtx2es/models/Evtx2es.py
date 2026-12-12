@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Generator, Iterable, Union, Any, Optional, Sequence, Callable
 import logging
+import os
 import re
 
 import orjson
@@ -18,6 +19,7 @@ from .MultiprocessingUtils import SafeMultiprocessingMixin
 
 
 MAX_CONSECUTIVE_PARSE_ERRORS = 100
+EVTX_CHUNK_SIZE = 65536
 logger = logging.getLogger(__name__)
 
 
@@ -138,6 +140,13 @@ def _create_timestamp_field(system_time: str, shift: Optional[timedelta]) -> str
     return system_time
 
 
+def _field_text(value) -> str:
+    """Keep strings verbatim and use JSON notation for other source types."""
+    if isinstance(value, str):
+        return value
+    return orjson.dumps(value, option=orjson.OPT_SORT_KEYS).decode("utf-8")
+
+
 def _normalize_field_value(
     key: str,
     value,
@@ -147,24 +156,23 @@ def _normalize_field_value(
     """Normalize specific field values for ProcessId and numeric ranges."""
     if key == "Status":
         # Keep codes directly searchable, including their spelling and case.
-        # Other JSON types use JSON notation rather than Python's str/repr.
-        return (
-            value
-            if isinstance(value, str)
-            else orjson.dumps(value, option=orjson.OPT_SORT_KEYS).decode("utf-8")
-        )
+        return _field_text(value)
 
     if key == "Reason":
         return str(value)
 
     original = value
-    if key == "ProcessId" and isinstance(value, str):
-        text = value.strip()
+    if key == "ProcessId" and type(value) is not int:
+        # int() alone accepts Python syntax such as "1_2" and Unicode digits.
         try:
-            value = int(text, 16 if text.startswith(("0x", "0X")) else 10)
+            if not isinstance(value, str) or not re.fullmatch(
+                r"[+-]?[0-9]+|0[xX][0-9a-fA-F]+", value
+            ):
+                raise ValueError("invalid ProcessId")
+            value = int(value, 16 if value.startswith(("0x", "0X")) else 10)
         except ValueError:
             if original_values is not None:
-                original_values[key] = original
+                original_values[key] = _field_text(original)
             if field_errors is not None:
                 field_errors.append(
                     {
@@ -453,10 +461,50 @@ class Evtx2es(SafeMultiprocessingMixin):
     def _record_parse_error(self, error: Exception) -> None:
         self.diagnostics.append(
             {
-                "source_file": str(Path(self.path).resolve()),
+                "source_file": _display_filesystem_path(str(self.path.resolve()))[0],
                 "error": f"{type(error).__name__}: {error}",
             }
         )
+
+    def _check_truncated_tail(self) -> None:
+        """Detect a missing final record even when the native iterator ends quietly."""
+        header = getattr(self.parser, "header", None)
+        if (
+            header is None
+            or header.is_dirty
+            or not header.checksum_valid
+            or header.next_record_id <= 1
+        ):
+            return
+
+        size = os.fstat(self._file_handle.fileno()).st_size
+        if size >= header.header_block_size + header.chunk_count * EVTX_CHUNK_SIZE:
+            return
+
+        # Only inspect chunks for short files. The last allocated chunk can
+        # be empty, and dropping unused bytes after the last record is safe.
+        try:
+            chunks = self.parser.chunks()
+        except (RuntimeError, OSError) as error:
+            self._record_parse_error(error)
+            return
+        last_id = 0
+        for chunk in chunks:
+            if not chunk.last_event_record_data_offset:
+                continue
+            if chunk.offset + chunk.free_space_offset > size:
+                self._record_parse_error(
+                    EOFError(f"Truncated EVTX record data in chunk {chunk.number}")
+                )
+                return
+            last_id = max(last_id, chunk.last_event_record_id)
+        if last_id < header.next_record_id - 1:
+            self._record_parse_error(
+                EOFError(
+                    f"Truncated EVTX file: expected final record {header.next_record_id - 1}, "
+                    f"last available record {last_id or 'none'}"
+                )
+            )
 
     def gen_records(
         self,
@@ -479,6 +527,7 @@ class Evtx2es(SafeMultiprocessingMixin):
 
         validate_chunk_size(chunk_size)
         self.diagnostics = []
+        self._check_truncated_tail()
 
         if multiprocess:
             # Materialize parser chunks on the owner thread.

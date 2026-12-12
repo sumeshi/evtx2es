@@ -9,7 +9,9 @@ A command-line tool and Python library for parsing Windows Event Logs and import
 
 Life is too short to process **huge Windows Event Logs** using **pure Python**.  
 **evtx2es** leverages the Rust-based parser [pyevtx-rs](https://github.com/omerbenamram/pyevtx-rs), making it significantly faster than traditional tools.
-It can also recover as many records as possible from corrupted, partially overwritten, or carved `.evtx` files.
+It can recover readable records from damaged or partially overwritten `.evtx`
+files that still have a readable EVTX file header. For raw disk images and
+headerless chunks, carve or reconstruct an EVTX file first.
 
 
 ## Usage
@@ -29,6 +31,17 @@ evtx2es('/path/to/your/file.evtx')
 Elasticsearch dynamic mapping can cause type conflicts between events. Define the
 destination index and mappings in advance when needed; evtx2es only sends bulk
 requests and does not manage indices or mappings.
+
+### Upgrading from evtx 0.13.1 to 0.17.0
+
+Reimport existing evidence into a **fresh index**. The native parser now
+retains 100 ns timestamp precision in `@timestamp` and `event.created`. For
+example, a time previously shown as `01:47:07.509504Z` may now appear as
+`01:47:07.5095046Z`. Some GUIDs also differ in case or surrounding braces.
+Elasticsearch document IDs are hashes of the complete formatted records, so
+reimporting the same files into an older index can create duplicates. Compare
+record counts and check exact-match GUID queries before switching to the new
+index.
 
 
 ### Arguments
@@ -140,8 +153,9 @@ TLS verification is enabled by default. For a private CA, use
 `ca_certs="/path/to/ca.pem"` in Python.
 
 If a Bulk response rejects individual documents with status 429, only those
-documents are retried, after 1, 2 and 4 seconds. Permanent errors and exhausted
-retries stop the import. Documents already indexed remain in Elasticsearch.
+documents are retried, after 1, 2 and 4 seconds. A permanent error or exhausted
+retries stop the import before the next chunk is sent, even within one input
+batch. Documents already indexed remain in Elasticsearch.
 
 With `--multiprocess`, results stay in input order. If a worker exits
 unexpectedly, the command fails and preserves any previous JSON output.
@@ -175,12 +189,19 @@ result: list[dict] = evtx2json('/path/to/your/file.evtx')
 Python APIs raise `PartialExtractionError` on recovered partial results;
 JSON APIs expose completed records in the exception's `records` attribute.
 
+For a short file with a clean, valid header, the converter checks that the
+declared final record and the used portion of each remaining chunk are present.
+Missing unused space alone is harmless. If records are missing, `evtx2json`
+exits 1 and writes the records it recovered. If it recovers none, it preserves
+the previous output file.
 
-`winlog.event_data.ProcessId` accepts decimal and hexadecimal strings
-(`0x` or `0X`). An unreadable PID becomes `null`. The event is retained,
-and a field diagnostic signals partial extraction. Values outside the signed
-64-bit range are clamped for indexing. Both invalid and clamped PID strings
-are preserved verbatim in `winlog.event_data_original.ProcessId`.
+`winlog.event_data.ProcessId` accepts integers, optionally signed ASCII decimal
+strings, and hexadecimal strings prefixed with `0x` or `0X`. Whitespace,
+digit separators and other types are invalid. An invalid PID becomes `null`.
+The event is retained and a field diagnostic signals partial extraction.
+Values outside the signed 64-bit range are clamped for indexing.
+`winlog.event_data_original.ProcessId` keeps invalid and clamped strings
+verbatim and stores other original values as JSON text.
 
 ## Output Format Example
 
@@ -189,7 +210,7 @@ The following example uses a sample `.evtx` file from [JPCERT/CC:LogonTracer](ht
 ```json
 [
   {
-    "@timestamp": "2016-10-06T01:47:07.509504Z",
+    "@timestamp": "2016-10-06T01:47:07.5095046Z",
     "event": {
       "action": "eventlog-security-1102",
       "category": [
@@ -203,7 +224,7 @@ The following example uses a sample `.evtx` file from [JPCERT/CC:LogonTracer](ht
       "module": "windows",
       "dataset": "windows.eventlog",
       "code": 1102,
-      "created": "2016-10-06T01:47:07.509504Z"
+      "created": "2016-10-06T01:47:07.5095046Z"
     },
     "winlog": {
       "channel": "Security",

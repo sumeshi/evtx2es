@@ -1,7 +1,7 @@
-"""Generate a synthetic EVTX with mixed native Status values.
+"""Generate a synthetic EVTX with mixed native values in one EventData field.
 
 This is a BinXML test artifact, not a Windows-captured event log. Inline
-EventData/Status elements allow the native parser to expose JSON null and
+EventData elements allow the native parser to expose JSON null and
 objects as well as scalar types. Arrays are tested separately at the parser's
 JSON boundary: its WStringArray serializer expands them into separate fields.
 No existing captured fixture is changed and no additional parser is needed.
@@ -92,7 +92,7 @@ class _BinXml:
         else:
             self._scalar(value)
 
-    def event(self, status, record_id):
+    def event(self, value, record_id, field_name):
         def system():
             self._element("Provider", attributes=(("Name", "Status-Fixture"),))
             self._element("EventID", lambda: self._scalar(1))
@@ -107,7 +107,7 @@ class _BinXml:
             self._element("System", system)
             self._element(
                 "EventData",
-                lambda: self._element("Status", lambda: self._value(status)),
+                lambda: self._element(field_name, lambda: self._value(value)),
             )
 
         self._element("Event", event)
@@ -117,16 +117,18 @@ class _BinXml:
         return self.data
 
 
-def create_artifact(directory: Path) -> Path:
+def create_artifact(directory: Path, *, field_name="Status", values=None) -> Path:
     """Write one complete, checksummed chunk and return the EVTX path."""
     directory.mkdir(parents=True, exist_ok=True)
     chunk = bytearray(65536)
     chunk[:8] = b"ElfChnk\0"
-    count = len(STATUSES)
+    if values is None:
+        values = STATUSES
+    count = len(values)
     struct.pack_into("<QQQQI", chunk, 8, 1, count, 1, count, 128)
     offset = 512
-    for record_id, status in enumerate(STATUSES, 1):
-        xml = _BinXml(offset, record_id).event(status, record_id)
+    for record_id, value in enumerate(values, 1):
+        xml = _BinXml(offset, record_id).event(value, record_id, field_name)
         size = (24 + len(xml) + 4 + 7) // 8 * 8
         record = (
             struct.pack("<IIQQ", 0x2A2A, size, record_id, 134116992000000000)
