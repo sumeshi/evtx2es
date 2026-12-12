@@ -51,6 +51,8 @@ def main():
                 "--onefile",
                 "--follow-imports",
                 f"--include-distribution-metadata={project['name']}",
+                # elastic-transport calls metadata.version("urllib3") at import.
+                "--include-distribution-metadata=urllib3",
                 "--enable-plugin=multiprocessing",
                 "--no-deployment-flag=self-execution",
                 f"--jobs={args.jobs}",

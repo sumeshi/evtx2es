@@ -406,7 +406,19 @@ def main():
     if args.operation == "prepare":
         prepare(work_dir)
     else:
-        verify(work_dir, args.binary_dir.resolve(), args.source)
+        try:
+            verify(work_dir, args.binary_dir.resolve(), args.source)
+        except Exception as error:
+            # Surface the failing command and traceback in the Actions check.
+            if os.environ.get("GITHUB_ACTIONS") == "true":
+                message = str(error)[-4000:]
+                message = (
+                    message.replace("%", "%25")
+                    .replace("\r", "%0D")
+                    .replace("\n", "%0A")
+                )
+                print(f"::error title=Binary verification::{message}", flush=True)
+            raise
 
 
 if __name__ == "__main__":
