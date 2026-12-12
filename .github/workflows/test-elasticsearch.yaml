@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  ELASTICSEARCH_IMAGE: elasticsearch:9.5.5
+  ELASTICSEARCH_IMAGE: elastic/elasticsearch:9.6.0
   ELASTICSEARCH_URL: http://127.0.0.1:9200
   ELASTICSEARCH_CONTAINER: forensic-tools-elasticsearch
   PYTHON_CPU_COUNT: '2'

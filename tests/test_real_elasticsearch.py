@@ -42,9 +42,8 @@ def real_es():
     try:
         # An explicitly enabled test must fail when the service is unavailable.
         info = client.info()
-        expected = os.environ.get("ELASTICSEARCH_IMAGE", "elasticsearch:9.5.5").rsplit(
-            ":", 1
-        )[-1]
+        image = os.environ.get("ELASTICSEARCH_IMAGE", "elastic/elasticsearch:9.6.0")
+        expected = image.rsplit(":", 1)[-1]
         assert info["version"]["number"] == expected
         health = client.cluster.health(wait_for_status="yellow", timeout="10s")
         assert not health["timed_out"] and health["status"] in {"yellow", "green"}

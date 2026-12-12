@@ -161,7 +161,7 @@ def bulk_collector():
                 self.respond(200, {"errors": False, "items": items, "took": 0})
                 return
             if path == "/":
-                self.respond(200, {"version": {"number": "9.5.5"}})
+                self.respond(200, {"version": {"number": "9.6.0"}})
                 return
             parts = path.strip("/").split("/")
             if len(parts) == 1 and self.command == "GET":
