@@ -5,9 +5,62 @@ from typing import Callable, Iterable
 
 import orjson
 from elasticsearch import Elasticsearch
-from elasticsearch.helpers import bulk
+from elasticsearch.helpers import bulk as _es_bulk, expand_action
 
 from .ElasticsearchAdapter import ElasticsearchAdapter
+
+_MAX_BULK_ACTIONS = 500
+_MAX_BULK_BYTES = 100 * 1024 * 1024
+
+
+def _bulk_chunks(actions, serializer):
+    """Bound each helper call to one index request, including both NDJSON lines."""
+    chunk = []
+    size = 0
+    for action in actions:
+        header, source = expand_action(action)
+        pair = serializer.dumps(header), serializer.dumps(source)
+        length = len(pair[0]) + len(pair[1]) + 2
+        if chunk and size + length > _MAX_BULK_BYTES:
+            yield chunk
+            chunk = []
+            size = 0
+        chunk.append(pair)
+        size += length
+        if len(chunk) == _MAX_BULK_ACTIONS:
+            yield chunk
+            chunk = []
+            size = 0
+    if chunk:
+        yield chunk
+
+
+def bulk(client, actions, **kwargs):
+    """Finish only the current request's retries after a permanent item error."""
+    serializer = client.transport.serializers.get_serializer("application/json")
+    total = 0
+    for chunk in _bulk_chunks(actions, serializer):
+        # The helper otherwise consumes all remaining chunks before returning
+        # item failures. Reuse the encoded lines for both sending and retrying.
+        success, failed = _es_bulk(
+            client,
+            chunk,
+            expand_action_callback=lambda pair: pair,
+            chunk_size=_MAX_BULK_ACTIONS,
+            max_chunk_bytes=_MAX_BULK_BYTES,
+            **kwargs,
+        )
+        total += success
+        acknowledged = success + len(failed)
+        if acknowledged != len(chunk):
+            raise RuntimeError(
+                f"Incomplete Elasticsearch bulk response. Expected {len(chunk)} "
+                f"item results, received {acknowledged}. "
+                f"Confirmed {total} successful actions in this batch."
+            )
+        if failed:
+            return total, failed
+    return total, []
 
 
 class ElasticsearchUtils:

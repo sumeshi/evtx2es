@@ -5,8 +5,10 @@ from hashlib import sha1
 import importlib
 from pathlib import Path
 import tomllib
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import orjson
 import pytest
 
 PACKAGE = tomllib.loads(
@@ -184,9 +186,6 @@ def test_bulk_retries_only_rejected_items_with_bounded_backoff(
     monkeypatch, statuses, expected_count, expected_failures
 ):
     """Exercise the pinned helper, replacing only the server and its clock."""
-    from types import SimpleNamespace
-    import orjson
-
     requests = []
     waits = []
 
@@ -217,3 +216,94 @@ def test_bulk_retries_only_rejected_items_with_bounded_backoff(
     for batch in requests[1:]:
         rejected = statuses[0].index(429) * 2
         assert batch == requests[0][rejected : rejected + 2]
+
+
+@pytest.mark.parametrize("exhausted", [False, True])
+def test_bulk_stops_after_failing_request_within_one_parser_batch(
+    monkeypatch, exhausted
+):
+    requests = []
+    waits = []
+    consumed = []
+
+    def records():
+        for number in range(1001):
+            consumed.append(number)
+            yield {"number": number}
+
+    def respond(self, *, operations):
+        numbers = [orjson.loads(line)["number"] for line in operations[1::2]]
+        requests.append(numbers)
+        items = []
+        for number in numbers:
+            status = 201
+            if number == 500 and (exhausted or len(requests) == 2):
+                status = 429
+            elif number == 501 and not exhausted:
+                status = 400
+            items.append({"index": {"_id": str(number), "status": status}})
+        return SimpleNamespace(body={"items": items})
+
+    monkeypatch.setattr(module.Elasticsearch, "bulk", respond)
+    monkeypatch.setattr(
+        "elasticsearch.helpers.actions.time", SimpleNamespace(sleep=waits.append)
+    )
+    helper = module.ElasticsearchUtils("localhost", 9200, "http", "", "")
+    with pytest.raises(RuntimeError, match="999 indexed before stopping") as error:
+        module.index_batches(helper, lambda: [records()], "events", "")
+    expected = "id=500 status=429" if exhausted else "id=501 status=400"
+    assert expected in str(error.value)
+    assert waits == ([1, 2, 4] if exhausted else [1])
+    assert requests == [list(range(500)), list(range(500, 1000))] + [[500]] * len(waits)
+    assert consumed == list(range(1000))
+
+
+def test_bulk_stops_at_byte_boundary_and_reuses_encoded_lines(monkeypatch):
+    requests = []
+
+    def respond(self, *, operations):
+        requests.append(operations)
+        return SimpleNamespace(body={"items": [{"index": {"status": 400}}]})
+
+    monkeypatch.setattr(module.Elasticsearch, "bulk", respond)
+    helper = module.ElasticsearchUtils("localhost", 9200, "http", "", "")
+    record = {"name": "日本語"}
+    header = {"index": {"_id": helper.calc_hash(record), "_index": "events"}}
+    lines = [orjson.dumps(header), orjson.dumps(record)]
+    # Two copies would fit if either the newlines or UTF-8 width were ignored.
+    monkeypatch.setattr(module, "_MAX_BULK_BYTES", 2 * (sum(map(len, lines)) + 2) - 1)
+    try:
+        assert helper.bulk_indice([record, record], "events") == (
+            0,
+            [{"index": {"status": 400}}],
+        )
+    finally:
+        helper.close()
+    assert requests == [lines]
+
+
+@pytest.mark.parametrize("retry", [False, True])
+def test_bulk_short_response_never_reports_success(monkeypatch, retry):
+    calls = []
+
+    def respond(self, *, operations):
+        calls.append(len(operations) // 2)
+        if retry and len(calls) == 1:
+            statuses = [201, 429]
+        else:
+            statuses = [201] if not retry else []
+        return SimpleNamespace(
+            body={"items": [{"index": {"status": status}} for status in statuses]}
+        )
+
+    monkeypatch.setattr(module.Elasticsearch, "bulk", respond)
+    monkeypatch.setattr(
+        "elasticsearch.helpers.actions.time", SimpleNamespace(sleep=lambda _: None)
+    )
+    monkeypatch.setattr(module, "_MAX_BULK_ACTIONS", 2)
+    helper = module.ElasticsearchUtils("localhost", 9200, "http", "", "")
+    with pytest.raises(Exception, match="Expected 2 item results, received 1"):
+        module.index_batches(
+            helper, lambda: [[{"n": n} for n in range(3)]], "events", ""
+        )
+    assert calls == ([2, 1] if retry else [2])

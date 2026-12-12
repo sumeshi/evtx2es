@@ -193,16 +193,20 @@ def test_bulk_reports_partial_failure_and_runs_pipeline(real_es):
         id=pipeline,
         processors=[{"set": {"field": "ci_pipeline", "value": "processed"}}],
     )
-    records = [{"ordinal": 1}, {"ordinal": "not-an-integer"}, {"ordinal": 2}]
+    # Only the first HTTP request should reach Elasticsearch when an item
+    # fails permanently. The valid 501st record belongs to the next request.
+    records = [{"ordinal": n} for n in range(501)]
+    records[1]["ordinal"] = "not-an-integer"
     original = deepcopy(records)
     success, failures = transport.bulk_indice(iter(records), index, pipeline)
-    assert success == 2 and len(failures) == 1
+    assert success == 499 and len(failures) == 1
     assert failures[0]["index"]["status"] == 400
     assert failures[0]["index"]["_id"] == document_id(records[1])
     assert records == original
     assert stored_documents(client, index) == {
         document_id(record): {**record, "ci_pipeline": "processed"}
-        for record in (records[0], records[2])
+        for record in records[:500]
+        if record is not records[1]
     }
 
 
