@@ -1,12 +1,13 @@
 """Shared process contracts: lazy owner-thread input and ordered bounded work."""
 
 import importlib
-from multiprocessing.pool import ThreadPool
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import subprocess
+import sys
 import threading
 
 import pytest
-
 
 PACKAGE = next(
     path.name
@@ -35,7 +36,7 @@ def test_ordered_work_consumes_native_style_input_lazily_on_owner_thread():
             second_finished.set()
         return value
 
-    with ThreadPool(2) as pool:
+    with ThreadPoolExecutor(2) as pool:
         results = shared.ordered_pool_results(pool, process, items(), 4)
         assert consumed == []
         assert next(results) == 0
@@ -49,7 +50,7 @@ def test_unexpected_task_error_is_raised_in_input_order():
             raise RuntimeError("task failed")
         return value
 
-    with ThreadPool(2) as pool:
+    with ThreadPoolExecutor(2) as pool:
         results = shared.ordered_pool_results(pool, process, range(6), 4)
         try:
             assert next(results) == 0
@@ -67,3 +68,43 @@ def test_invalid_pending_bound_fails_before_inputs_are_consumed(max_pending):
 
     with pytest.raises(ValueError, match="max_pending"):
         next(shared.ordered_pool_results(None, None, items(), max_pending))
+
+
+def test_abrupt_worker_exit_fails_instead_of_waiting_forever():
+    # Bound the test process, not the production task. os._exit is importable
+    # under spawn and exits before returning anything to the result queue.
+    probe = f"""
+import multiprocessing as mp
+import os
+from concurrent.futures.process import BrokenProcessPool
+from {PACKAGE}.models.MultiprocessingUtils import SafeMultiprocessingMixin
+
+class Runner(SafeMultiprocessingMixin):
+    @staticmethod
+    def get_multiprocessing_context():
+        return mp.get_context("spawn")
+
+try:
+    with Runner().process_results(os._exit, [7], max_workers=1) as results:
+        list(results)
+except BrokenProcessPool:
+    assert not mp.active_children()
+    print("worker failure detected")
+else:
+    raise AssertionError("missing worker failure")
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", probe], capture_output=True, text=True, timeout=20
+    )
+    assert result.returncode == 0, result.stderr
+    assert "worker failure detected" in result.stdout
+
+
+def test_windows_worker_limit_and_cli_agree(monkeypatch):
+    monkeypatch.setattr(shared.sys, "platform", "win32")
+    monkeypatch.setattr(shared.mp, "cpu_count", lambda: 128)
+    assert shared.worker_limit(128) == 61
+    assert shared.worker_limit(128, 3) == 3
+    assert "up to 61 workers" in shared.multiprocessing_message()
+    assert "up to 3 workers" in shared.multiprocessing_message(3)
+    assert "serially" in shared.multiprocessing_message(1)

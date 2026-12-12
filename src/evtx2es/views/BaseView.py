@@ -4,6 +4,7 @@ from abc import ABCMeta, abstractmethod
 from typing import List, Optional
 
 from ..__about__ import __version__
+from ..models.ExtractionUtils import parse_tags
 from .ArtifactOptions import ArtifactOptions
 
 
@@ -46,6 +47,44 @@ class BaseView(ArtifactOptions, metaclass=ABCMeta):
             default="",
             help="Comma-separated tags to add to each record.",
         )
+
+    def _define_elasticsearch_options(self, default_index: str) -> None:
+        add = self.parser.add_argument
+        add("--host", default="localhost", help="Elasticsearch host.")
+        add("--port", default=9200, type=int, help="Elasticsearch port.")
+        add("--index", default=default_index, help="Elasticsearch index name.")
+        add("--scheme", default="http", help="Connection scheme (http or https).")
+        add("--pipeline", default="", help="Elasticsearch ingest pipeline to use.")
+        add("--login", default="", help="Username for Elasticsearch authentication.")
+        add("--pwd", default="", help="Password for Elasticsearch authentication.")
+        add("--ca-certs", help="Path to a CA certificate bundle for TLS verification.")
+        add(
+            "--no-verify-certs",
+            action="store_true",
+            help="Disable TLS certificate verification.",
+        )
+
+    def _elasticsearch_options(self) -> dict:
+        return {
+            "host": self.args.host,
+            "port": self.args.port,
+            "index": self.args.index,
+            "scheme": self.args.scheme,
+            "pipeline": self.args.pipeline,
+            "login": self.args.login,
+            "pwd": self.args.pwd,
+            "ca_certs": self.args.ca_certs,
+            "verify_certs": not self.args.no_verify_certs,
+        }
+
+    def _define_json_options(self, output_help: str = "Output file path.") -> None:
+        self.parser.add_argument(
+            "--format",
+            choices=("json", "jsonl", "ndjson"),
+            default="json",
+            help="Output format (default: json). JSONL/NDJSON writes one record per line.",
+        )
+        self.parser.add_argument("--output-file", "-o", default="", help=output_help)
 
     @abstractmethod
     def define_options(self):
@@ -141,5 +180,4 @@ class BaseView(ArtifactOptions, metaclass=ABCMeta):
         """Parse the common comma-separated tag option."""
         if not self.args.tags:
             return None
-        tags = [tag.strip() for tag in self.args.tags.split(",")]
-        return [tag for tag in tags if tag]
+        return parse_tags(self.args.tags)

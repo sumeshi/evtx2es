@@ -121,7 +121,7 @@ def test_multiprocessing_reads_parser_on_calling_thread_and_preserves_order(
             self.function = function
             self.args = args
 
-        def get(self):
+        def result(self):
             try:
                 return self.function(*self.args)
             finally:
@@ -138,21 +138,16 @@ def test_multiprocessing_reads_parser_on_calling_thread_and_preserves_order(
         def __exit__(self, *args):
             return False
 
-        def apply_async(self, function, args):
+        def submit(self, function, *args):
             self.outstanding += 1
             self.max_outstanding = max(self.max_outstanding, self.outstanding)
             return ImmediateResult(self, function, args)
 
     pool = Pool()
 
-    class Context:
-        def Pool(self, _workers):
-            return pool
-
     monkeypatch.setattr(
-        evtx_model.Evtx2es,
-        "get_multiprocessing_context",
-        lambda self: Context(),
+        "evtx2es.models.MultiprocessingUtils.ProcessPoolExecutor",
+        lambda max_workers, mp_context: pool,
     )
     monkeypatch.setattr(evtx_model.Evtx2es, "get_cpu_count", lambda self: 2)
 

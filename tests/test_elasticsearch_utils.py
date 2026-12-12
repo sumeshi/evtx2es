@@ -107,7 +107,14 @@ def test_bulk_is_lazy_and_keeps_original_sources_and_sorted_ids(
 
     def bulk(es, actions, **kwargs):
         assert es is client
-        assert kwargs == {"raise_on_error": False, "stats_only": False}
+        assert kwargs == {
+            "raise_on_error": False,
+            "stats_only": False,
+            "retry_on_status": (429,),
+            "max_retries": 3,
+            "initial_backoff": 1,
+            "max_backoff": 4,
+        }
         assert consumed == []
         iterator = iter(actions)
         for index, record in enumerate(before):
@@ -163,3 +170,50 @@ def test_bulk_errors_preserve_the_cause(connection, monkeypatch, failure):
     with pytest.raises(Exception, match="Bulk indexing error:") as error:
         helper.bulk_indice(inputs(), "events")
     assert error.value.__cause__ is original
+
+
+@pytest.mark.parametrize(
+    "statuses, expected_count, expected_failures",
+    [
+        ([[201, 429, 400], [201]], 2, [400]),
+        ([[429], [429], [429], [429]], 0, [429]),
+        ([[400]], 0, [400]),
+    ],
+)
+def test_bulk_retries_only_rejected_items_with_bounded_backoff(
+    monkeypatch, statuses, expected_count, expected_failures
+):
+    """Exercise the pinned helper, replacing only the server and its clock."""
+    from types import SimpleNamespace
+    import orjson
+
+    requests = []
+    waits = []
+
+    def respond(self, *, operations):
+        batch = [orjson.loads(line) for line in operations]
+        response = statuses[len(requests)]
+        requests.append(batch)
+        assert len(batch) == 2 * len(response)
+        return SimpleNamespace(
+            body={"items": [{"index": {"status": status}} for status in response]}
+        )
+
+    monkeypatch.setattr(module.Elasticsearch, "bulk", respond)
+    monkeypatch.setattr(
+        "elasticsearch.helpers.actions.time", SimpleNamespace(sleep=waits.append)
+    )
+    helper = module.ElasticsearchUtils("localhost", 9200, "http", "", "")
+    records = [{"id": i} for i in range(len(statuses[0]))]
+    try:
+        count, failures = helper.bulk_indice(iter(records), "events", "normalize")
+    finally:
+        helper.close()
+
+    assert count == expected_count
+    assert [failure["index"]["status"] for failure in failures] == expected_failures
+    assert len(requests) == len(statuses)
+    assert waits == [1, 2, 4][: len(statuses) - 1]
+    for batch in requests[1:]:
+        rejected = statuses[0].index(429) * 2
+        assert batch == requests[0][rejected : rejected + 2]

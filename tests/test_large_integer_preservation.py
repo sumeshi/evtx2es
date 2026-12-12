@@ -86,3 +86,25 @@ def test_existing_lossless_fields_do_not_gain_original_values():
         "ProcessId": 16,
     }
     assert "event_data_original" not in document["winlog"]
+
+
+@pytest.mark.parametrize(
+    "text,expected", [("0", 0), ("0010", 10), ("0X10", 16), ("0xff", 255)]
+)
+def test_valid_process_id_is_numeric_without_original(text, expected):
+    winlog = format_record(raw_record({"ProcessId": text}), "sample.evtx", None)[
+        "winlog"
+    ]
+    assert winlog["event_data"]["ProcessId"] == expected
+    assert "event_data_original" not in winlog
+
+
+@pytest.mark.parametrize("text", [str(2**80), "0XFFFFFFFFFFFFFFFF", str(-(2**80))])
+def test_clamped_string_pid_keeps_spelling_and_is_serializable(text):
+    document = format_record(raw_record({"ProcessId": text}), "sample.evtx", None)
+    winlog = document["winlog"]
+    assert winlog["event_data"]["ProcessId"] == (
+        -(2**63) if text.startswith("-") else 2**63 - 1
+    )
+    assert winlog["event_data_original"] == {"ProcessId": text}
+    assert ElasticsearchUtils.__new__(ElasticsearchUtils).calc_hash(document)

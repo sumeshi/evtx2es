@@ -9,6 +9,9 @@ import tomllib
 REPOSITORIES = ("evtx2es", "mft2es", "prefetch2es", "reg2es")
 SHARED_FILES = (
     "src/{package}/models/ElasticsearchUtils.py",
+    "src/{package}/models/ExtractionUtils.py",
+    "src/{package}/presenters/JsonOutput.py",
+    "tests/test_shared_extraction.py",
     "src/{package}/views/BaseView.py",
     ".github/collect_runtime_licenses.py",
     ".github/binary_smoke.py",
@@ -44,7 +47,7 @@ def main():
     if missing:
         parser.error("Missing sibling repositories: " + ", ".join(missing))
     failures = []
-    common_names = ("elasticsearch", "orjson", "tqdm", "urllib3")
+    common_names = ("certifi", "elasticsearch", "orjson", "tqdm", "urllib3")
     reference_dependencies = None
     reference_tools = None
     for package in REPOSITORIES:
@@ -108,6 +111,13 @@ def main():
         compare(template, REPOSITORIES)
     for template in MP_FILES:
         compare(template, REPOSITORIES[:3])
+    # Registry exports may stage multiple plugin files. Only MFT adapts its
+    # documents to Elasticsearch mappings.
+    compare("src/{package}/presenters/SingleFileOutput.py", REPOSITORIES[:3])
+    compare(
+        "src/{package}/models/ElasticsearchAdapter.py",
+        ("evtx2es", "prefetch2es", "reg2es"),
+    )
     compare("src/{package}/views/ArtifactOptions.py", ("mft2es", "prefetch2es"))
     compare(".devcontainer/docker-compose.yaml", REPOSITORIES, normalize_package=True)
     if failures:

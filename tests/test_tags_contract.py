@@ -46,7 +46,7 @@ def test_process_by_chunk_normalizes_api_values_without_treating_them_as_generat
     module = importlib.import_module("evtx2es.models.Evtx2es")
     captured = []
 
-    def fake_format_record(record, filepath, shift, additional_tags):
+    def fake_format_record(record, filepath, shift, additional_tags, **kwargs):
         captured.append(additional_tags)
         return {"tags": additional_tags}
 
@@ -61,7 +61,7 @@ def test_process_by_chunk_uses_raw_values_for_all_records(monkeypatch):
     monkeypatch.setattr(
         module,
         "format_record",
-        lambda record, filepath, shift, additional_tags: captured.append(
+        lambda record, filepath, shift, additional_tags, **kwargs: captured.append(
             additional_tags
         )
         or {"tags": additional_tags},

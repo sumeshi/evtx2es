@@ -3,40 +3,22 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Generator, Iterable, Union, Any, Optional, Sequence, Callable
 import logging
-import os
 import re
 
 import orjson
 from evtx import PyEvtxParser
 
+from .ExtractionUtils import PartialExtractionError  # noqa: F401 - public re-export
+from .ExtractionUtils import (
+    build_tags,
+    display_filesystem_path as _display_filesystem_path,
+    validate_chunk_size,
+)
 from .MultiprocessingUtils import SafeMultiprocessingMixin
-from .MultiprocessingUtils import mp as mp
-from .MultiprocessingUtils import ordered_pool_results
 
 
 MAX_CONSECUTIVE_PARSE_ERRORS = 100
 logger = logging.getLogger(__name__)
-
-
-def _display_filesystem_path(value: str) -> tuple[str, Optional[str]]:
-    """Render a filesystem path as JSON text, retaining undecodable bytes."""
-    try:
-        value.encode("utf-8")
-    except UnicodeEncodeError:
-        raw = os.fsencode(value).hex()
-        return value.encode("utf-8", "backslashreplace").decode("utf-8"), raw
-    return value, None
-
-
-class PartialExtractionError(RuntimeError):
-    def __init__(self, diagnostics, records=None):
-        self.diagnostics = list(diagnostics)
-        self.records = records
-        super().__init__(
-            f"Partial extraction: {len(self.diagnostics)} failure(s); "
-            "output is incomplete."
-        )
-
 
 
 def normalize_shift(shift: Union[str, timedelta, None]) -> Optional[timedelta]:
@@ -47,27 +29,10 @@ def normalize_shift(shift: Union[str, timedelta, None]) -> Optional[timedelta]:
     return shift
 
 
-def validate_chunk_size(chunk_size: int) -> None:
-    if type(chunk_size) is not int or chunk_size <= 0:
-        raise ValueError("chunk_size must be greater than zero")
-
-
 def normalize_tags(
     tags: Union[str, Sequence[str], None], builtin_tag: str = "eventlog"
 ) -> List[str]:
-    """Normalize comma-separated strings or tag sequences, preserving order."""
-    if tags is None:
-        user_tags = []
-    elif isinstance(tags, str):
-        user_tags = [tag.strip() for tag in tags.split(",") if tag.strip()]
-    else:
-        user_tags = [tag.strip() for tag in tags if tag.strip()]
-
-    result = []
-    for tag in [builtin_tag, *user_tags]:
-        if tag not in result:
-            result.append(tag)
-    return result
+    return build_tags(tags, builtin_tag)
 
 
 def generate_chunks(
@@ -173,7 +138,12 @@ def _create_timestamp_field(system_time: str, shift: Optional[timedelta]) -> str
     return system_time
 
 
-def _normalize_field_value(key: str, value) -> Any:
+def _normalize_field_value(
+    key: str,
+    value,
+    original_values: Optional[dict] = None,
+    field_errors: Optional[list] = None,
+) -> Any:
     """Normalize specific field values for ProcessId and numeric ranges."""
     if key == "Status":
         # Keep codes directly searchable, including their spelling and case.
@@ -187,46 +157,43 @@ def _normalize_field_value(key: str, value) -> Any:
     if key == "Reason":
         return str(value)
 
-    # Normalize ProcessId fields
+    original = value
     if key == "ProcessId" and isinstance(value, str):
-        if value.startswith("0x"):
-            return int(value, 16)
-        else:
-            try:
-                return int(value)
-            except ValueError:
-                return 0
+        text = value.strip()
+        try:
+            value = int(text, 16 if text.startswith(("0x", "0X")) else 10)
+        except ValueError:
+            if original_values is not None:
+                original_values[key] = original
+            if field_errors is not None:
+                field_errors.append(
+                    {
+                        "field": "winlog.event_data.ProcessId",
+                        "error": "ValueError: invalid ProcessId, retained original text",
+                    }
+                )
+            return None
 
-    # Limit numeric values for Elasticsearch
-    if isinstance(value, int):
-        if value < -(2**63):
-            return -(2**63)
-        elif value > 2**63 - 1:
-            return 2**63 - 1
+    # Keep Elasticsearch long values in range, including parsed PID strings.
+    # Preserve the source spelling (including hexadecimal prefixes) on clamp.
+    if type(value) is int and not -(2**63) <= value < 2**63:
+        if original_values is not None:
+            original_values[key] = str(original)
+        return -(2**63) if value < 0 else 2**63 - 1
 
     return value
 
 
 def _create_normalized_event_data(
-    event_data: dict, original_values: Optional[dict] = None
+    event_data: dict,
+    original_values: Optional[dict] = None,
+    field_errors: Optional[list] = None,
 ) -> dict:
-    """Normalize search values and retain clamped integers as decimal text."""
-    if not event_data or len(event_data) == 0:
-        return {}
-
-    normalized_data = {}
-    for k, v in event_data.items():
-        normalized = _normalize_field_value(k, v)
-        normalized_data[k] = normalized
-        if (
-            original_values is not None
-            and type(v) is int
-            and type(normalized) is int
-            and normalized != v
-        ):
-            original_values[k] = str(v)
-
-    return normalized_data
+    """Retain original values when conversion fails or clamps a number."""
+    return {
+        key: _normalize_field_value(key, value, original_values, field_errors)
+        for key, value in (event_data or {}).items()
+    }
 
 
 def format_record(
@@ -234,6 +201,8 @@ def format_record(
     filepath: str,
     shift: Optional[timedelta],
     additional_tags: Union[str, Sequence[str], None] = None,
+    *,
+    field_errors: Optional[list] = None,
 ) -> dict:
     """Format an Event Log record as structured JSON.
 
@@ -242,6 +211,7 @@ def format_record(
         filepath (str): File path for logging.
         shift (timedelta or None): Timestamp shift.
         additional_tags (List[str], optional): Additional tags to add to the record.
+        field_errors: Receives recoverable field conversion diagnostics.
 
     Returns:
         dict: Formatted eventlog record with structure:
@@ -268,8 +238,8 @@ def format_record(
                 "version": int,
                 "provider": {"name": str, "guid": str},
                 "event_data": dict (optional),
-                "event_data_original": dict (optional, clamped integers as
-                    decimal text)
+                "event_data_original": dict (optional, original text of invalid
+                    ProcessId or clamped integers)
             },
             "userdata": dict (optional),
             "process": {"pid": int, "thread": {"id": int}} (optional),
@@ -353,7 +323,7 @@ def format_record(
     # Add event_data if present
     original_event_data = {}
     normalized_event_data = _create_normalized_event_data(
-        parsed_data["event_data"], original_event_data
+        parsed_data["event_data"], original_event_data, field_errors
     )
     if normalized_event_data:
         windows_eventlog["event_data"] = normalized_event_data
@@ -410,8 +380,8 @@ def process_by_chunk(
         filepath (str): Source event log path.
         shift (timedelta or None): Timestamp shift.
         additional_tags (List[str], optional): Additional tags to add to each record.
-        on_record_error: Receives a diagnostic for each record that cannot be
-            formatted. Without a callback, failures are logged as warnings.
+        on_record_error: Receives diagnostics for unusable fields and skipped
+            records. Without a callback, failures are logged as warnings.
 
     Returns:
         List[dict]: Successfully formatted records, preserving their input order.
@@ -421,18 +391,27 @@ def process_by_chunk(
 
     formatted = []
     for record in records:
+        errors = []
         try:
             formatted.append(
                 format_record(
-                    record, filepath=filepath, shift=shift,
+                    record,
+                    filepath=filepath,
+                    shift=shift,
                     additional_tags=additional_tags,
+                    field_errors=errors,
                 )
             )
         except Exception as error:
+            # A skipped record needs only its fatal diagnostic.
+            errors = [{"error": f"{type(error).__name__}: {error}"}]
+        for detail in errors:
             diagnostic = {
-                "source_file": str(Path(filepath).resolve()),
-                "error": f"{type(error).__name__}: {error}",
+                "source_file": _display_filesystem_path(str(Path(filepath).resolve()))[
+                    0
+                ],
                 "stage": "normalization",
+                **detail,
             }
             if isinstance(record, dict):
                 record_id = record.get("event_record_id")
@@ -441,7 +420,7 @@ def process_by_chunk(
             if on_record_error is not None:
                 on_record_error(diagnostic)
             else:
-                logger.warning("Skipped EVTX normalization error: %s", diagnostic)
+                logger.warning("EVTX normalization error: %s", diagnostic)
     return formatted
 
 
@@ -502,20 +481,15 @@ class Evtx2es(SafeMultiprocessingMixin):
         self.diagnostics = []
 
         if multiprocess:
-            ctx = self.get_multiprocessing_context()
-            worker_count = max(1, self.get_cpu_count())
-            with ctx.Pool(worker_count) as pool:
-                # Advance the native iterator on this thread; only materialized
-                # Python chunks are handed to the shared submission helper.
-                tasks = (
-                    (chunk, str(self.path), shift, additional_tags)
-                    for chunk in generate_chunks(
-                        chunk_size, self.parser.records_json(), self._record_parse_error
-                    )
+            # Materialize parser chunks on the owner thread.
+            tasks = (
+                (chunk, str(self.path), shift, additional_tags)
+                for chunk in generate_chunks(
+                    chunk_size, self.parser.records_json(), self._record_parse_error
                 )
-                for formatted, diagnostics in ordered_pool_results(
-                    pool, _mp_worker, tasks, worker_count * 2
-                ):
+            )
+            with self.process_results(_mp_worker, tasks) as results:
+                for formatted, diagnostics in results:
                     self.diagnostics.extend(diagnostics)
                     if formatted:
                         yield formatted

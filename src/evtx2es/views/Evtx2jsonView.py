@@ -1,7 +1,7 @@
 # coding: utf-8
-from multiprocessing import cpu_count
 import sys
 
+from evtx2es.models.MultiprocessingUtils import multiprocessing_message
 from evtx2es.models.Evtx2es import PartialExtractionError
 from evtx2es.views.BaseView import BaseView
 from evtx2es.presenters.Evtx2jsonPresenter import Evtx2jsonPresenter
@@ -15,22 +15,9 @@ class Evtx2jsonView(BaseView):
         self.args = self.parser.parse_args()
 
     def define_options(self):
-        self.parser.add_argument(
-            "--format", choices=("json", "jsonl", "ndjson"), default="json",
-            help=(
-                "Output format (default: json). "
-                "JSONL/NDJSON writes one record per line."
-            ),
-        )
+        self._define_json_options()
         self.parser.add_argument(
             "evtx_file", type=str, help="Input Windows Event Log file."
-        )
-        self.parser.add_argument(
-            "--output-file",
-            "-o",
-            type=str,
-            default="",
-            help="Output file path.",
         )
 
     def run(self):
@@ -40,7 +27,7 @@ class Evtx2jsonView(BaseView):
             self.log(f"Converting {self.args.evtx_file}.", self.args.quiet)
 
             if self.args.multiprocess:
-                self.log(f"Multiprocessing enabled ({cpu_count()} workers).", self.args.quiet)
+                self.log(multiprocessing_message(), self.args.quiet)
 
             Evtx2jsonPresenter(
                 input_path=self.args.evtx_file,

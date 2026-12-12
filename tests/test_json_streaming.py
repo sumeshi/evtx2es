@@ -135,7 +135,9 @@ def test_midstream_failure_preserves_output_and_closes_resources(
 
     monkeypatch.setattr(module, "Evtx2es", Parser)
     if failure == "writer":
-        temporary_file = module.NamedTemporaryFile
+        temporary_file = importlib.import_module(
+            "evtx2es.presenters.SingleFileOutput"
+        ).NamedTemporaryFile
 
         class FailingWriter:
             def __init__(self, **kwargs):
@@ -157,7 +159,9 @@ def test_midstream_failure_preserves_output_and_closes_resources(
             def flush(self):
                 self.file.flush()
 
-        monkeypatch.setattr(module, "NamedTemporaryFile", FailingWriter)
+        monkeypatch.setattr(
+            "evtx2es.presenters.SingleFileOutput.NamedTemporaryFile", FailingWriter
+        )
 
     expected_error = {"serializer": TypeError, "writer": OSError, "parser": ValueError}
     with pytest.raises(expected_error[failure]):

@@ -43,7 +43,8 @@ def bulk_only(monkeypatch):
 
     def bulk(client, actions, **kwargs):
         assert client is connection
-        assert kwargs == {"raise_on_error": False, "stats_only": False}
+        assert kwargs["raise_on_error"] is False
+        assert kwargs["stats_only"] is False
         return client.bulk(actions)
 
     monkeypatch.setattr(module, "bulk", bulk)

@@ -4,6 +4,7 @@ from typing import List, Union, Sequence
 from pathlib import Path
 from itertools import chain
 
+from evtx2es.__about__ import __version__  # noqa: F401 - public re-export
 from evtx2es.models.Evtx2es import (
     Evtx2es,
     PartialExtractionError,
@@ -30,6 +31,7 @@ def evtx2es(
     chunk_size: int = 500,
     additional_tags: Union[str, Sequence[str]] = None,
     verify_certs: bool = True,
+    ca_certs: str | None = None,
 ) -> None:
     """Fast import of Windows Event Logs into Elasticsearch.
     Args:
@@ -71,6 +73,9 @@ def evtx2es(
 
         verify_certs (bool, optional):
             Whether to verify TLS certificates for Elasticsearch connections.
+
+        ca_certs (str, optional):
+            Path to a CA certificate bundle for TLS verification.
     """
 
     Evtx2esPresenter(
@@ -88,6 +93,7 @@ def evtx2es(
         chunk_size=chunk_size,
         additional_tags=additional_tags,
         verify_certs=verify_certs,
+        ca_certs=ca_certs,
     ).bulk_import()
 
 

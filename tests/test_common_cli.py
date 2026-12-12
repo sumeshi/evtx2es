@@ -86,3 +86,64 @@ def test_entry_point_initializes_multiprocessing_before_view(monkeypatch):
 
     BaseView.run_entry_point(Command)
     assert called == ["freeze", "run"]
+
+
+@pytest.mark.parametrize("custom", [False, True])
+def test_api_and_cli_use_same_elasticsearch_options(tmp_path, monkeypatch, custom):
+    api = importlib.import_module(PACKAGE)
+    view_name = PACKAGE.capitalize() + "View"
+    view = importlib.import_module(f"{PACKAGE}.views.{view_name}")
+    presenter = importlib.import_module(
+        f"{PACKAGE}.presenters.{PACKAGE.capitalize()}Presenter"
+    )
+    captured = []
+
+    class Client:
+        def __init__(self, **kwargs):
+            captured.append(kwargs)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(presenter, "ElasticsearchUtils", Client)
+    monkeypatch.setattr(
+        getattr(presenter, PACKAGE.capitalize() + "Presenter"),
+        PACKAGE,
+        lambda self: iter(()),
+    )
+    source = tmp_path / "sample"
+    argv = [PACKAGE, str(source)]
+    kwargs = {}
+    if custom:
+        argv += [
+            "--host",
+            "es.local",
+            "--port",
+            "9243",
+            "--scheme",
+            "https",
+            "--ca-certs",
+            "ca.pem",
+            "--login",
+            "analyst",
+            "--pwd",
+            "test",
+        ]
+        kwargs = dict(
+            host="es.local",
+            port=9243,
+            scheme="https",
+            ca_certs="ca.pem",
+            login="analyst",
+            pwd="test",
+        )
+    monkeypatch.setattr(sys, "argv", argv)
+    options = getattr(view, view_name)()._elasticsearch_options()
+    getattr(api, PACKAGE)(str(source), **kwargs)
+    assert options.pop("index") == PACKAGE
+    assert options.pop("pipeline") == ""
+    assert options["verify_certs"] is True
+    assert options["ca_certs"] == ("ca.pem" if custom else None)
+    assert all(options[key] == value for key, value in kwargs.items())
+    options["hostname"] = options.pop("host")
+    assert captured == [options]

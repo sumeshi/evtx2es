@@ -63,6 +63,10 @@ def test_jsonl_writes_before_next_chunk_and_closes_on_failure(tmp_path, monkeypa
             return self
         def __exit__(self, *args):
             pass
+
+        def flush(self):
+            pass
+
         def write(self, data):
             state['writes'] += 1
             if state['writes'] == 2:
@@ -77,7 +81,9 @@ def test_jsonl_writes_before_next_chunk_and_closes_on_failure(tmp_path, monkeypa
         writer.name = str(temp_path)
         return writer
 
-    monkeypatch.setattr(module, 'NamedTemporaryFile', fail_temp_file)
+    monkeypatch.setattr(
+        "evtx2es.presenters.SingleFileOutput.NamedTemporaryFile", fail_temp_file
+    )
     presenter = Evtx2jsonPresenter(str(tmp_path / 'sample.evtx'), '', is_quiet=True, output_format='jsonl')
     with pytest.raises(OSError, match='output full'):
         presenter.export_json()

@@ -78,10 +78,11 @@ def test_optional_time_and_provider_name_do_not_invent_metadata():
     assert formatted["winlog"]["provider"] == {"name": None, "guid": None}
 
 
-def test_valid_json_with_a_failed_field_conversion_keeps_neighboring_records():
+@pytest.mark.parametrize("pid", ["0xnot-hex", "0X", "-", "not-a-pid", ""])
+def test_invalid_pid_keeps_event_and_neighbors_with_field_diagnostic(pid):
     record = raw_record(2)
     data = json.loads(record["data"])
-    data["Event"]["EventData"] = {"ProcessId": "0xnot-hex"}
+    data["Event"]["EventData"] = {"ProcessId": pid, "Other": 42}
     record["data"] = json.dumps(data)
     diagnostics = []
 
@@ -92,9 +93,13 @@ def test_valid_json_with_a_failed_field_conversion_keeps_neighboring_records():
         on_record_error=diagnostics.append,
     )
 
-    assert [record["winlog"]["record_id"] for record in records] == [1, 3]
+    assert [record["winlog"]["record_id"] for record in records] == [1, 2, 3]
+    winlog = records[1]["winlog"]
+    assert winlog["event_data"] == {"ProcessId": None, "Other": 42}
+    assert winlog["event_data_original"] == {"ProcessId": pid}
     assert len(diagnostics) == 1
     assert diagnostics[0]["record_id"] == 2
+    assert diagnostics[0]["field"] == "winlog.event_data.ProcessId"
     assert diagnostics[0]["stage"] == "normalization"
     assert diagnostics[0]["error"].startswith("ValueError:")
 
@@ -212,3 +217,30 @@ def test_quiet_cli_returns_failure_after_recovered_jsonl_export(
     output = capsys.readouterr()
     assert output.out == ""
     assert "JSONDecodeError" in output.err
+
+
+@pytest.mark.parametrize("multiprocess", [False, True])
+def test_invalid_pid_is_partial_even_when_all_events_survive(
+    tmp_path, monkeypatch, multiprocess
+):
+    source = tmp_path / "input.evtx"
+    source.touch()
+    record = raw_record(1)
+    data = json.loads(record["data"])
+    data["Event"]["EventData"] = {"ProcessId": "-"}
+    record["data"] = json.dumps(data)
+
+    class Parser:
+        def records_json(self):
+            return iter([record])
+
+    monkeypatch.setattr(model, "PyEvtxParser", lambda _handle: Parser())
+    monkeypatch.setattr(model.Evtx2es, "get_cpu_count", lambda self: 2)
+    with pytest.raises(api.PartialExtractionError) as caught:
+        api.evtx2json(str(source), multiprocess=multiprocess)
+    (retained,) = caught.value.records
+    assert retained["winlog"]["event_data"]["ProcessId"] is None
+    assert retained["winlog"]["event_data_original"]["ProcessId"] == "-"
+    (error,) = caught.value.diagnostics
+    assert error["field"] == "winlog.event_data.ProcessId"
+    assert error["record_id"] == 1

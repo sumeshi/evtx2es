@@ -136,7 +136,15 @@ $ evtx2es /path/to/your/file.evtx --host=localhost --port=9200 --index=foobar --
 ```
 
 TLS verification is enabled by default. For a private CA, use
-`--ca-certs /path/to/ca.pem`.
+`--ca-certs /path/to/ca.pem` on the command line or
+`ca_certs="/path/to/ca.pem"` in Python.
+
+If a Bulk response rejects individual documents with status 429, only those
+documents are retried, after 1, 2 and 4 seconds. Permanent errors and exhausted
+retries stop the import. Documents already indexed remain in Elasticsearch.
+
+With `--multiprocess`, results stay in input order. If a worker exits
+unexpectedly, the command fails and preserves any previous JSON output.
 
 
 ## Appendix
@@ -167,6 +175,12 @@ result: list[dict] = evtx2json('/path/to/your/file.evtx')
 Python APIs raise `PartialExtractionError` on recovered partial results;
 JSON APIs expose completed records in the exception's `records` attribute.
 
+
+`winlog.event_data.ProcessId` accepts decimal and hexadecimal strings
+(`0x` or `0X`). An unreadable PID becomes `null`. The event is retained,
+and a field diagnostic signals partial extraction. Values outside the signed
+64-bit range are clamped for indexing. Both invalid and clamped PID strings
+are preserved verbatim in `winlog.event_data_original.ProcessId`.
 
 ## Output Format Example
 

@@ -2,10 +2,10 @@
 from typing import List
 import os
 from pathlib import Path
-from multiprocessing import cpu_count
 import stat
 import sys
 
+from evtx2es.models.MultiprocessingUtils import multiprocessing_message
 from evtx2es.models.Evtx2es import PartialExtractionError
 from evtx2es.presenters.Evtx2esPresenter import InputProcessingError
 from evtx2es.views.BaseView import BaseView
@@ -20,11 +20,7 @@ class Evtx2esView(BaseView):
         self.args = self.parser.parse_args()
 
     def define_options(self):
-        self.parser.add_argument(
-            "--ca-certs",
-            default=None,
-            help="Path to a CA certificate bundle for TLS verification.",
-        )
+        self._define_elasticsearch_options("evtx2es")
         self.parser.add_argument(
             "evtx_files",
             nargs="+",
@@ -33,35 +29,6 @@ class Evtx2esView(BaseView):
                 "Input Windows Event Log files or directories. "
                 "Files must have a .evtx extension."
             ),
-        )
-
-        self.parser.add_argument(
-            "--host", default="localhost", help="Elasticsearch host."
-        )
-        self.parser.add_argument(
-            "--port", default=9200, type=int, help="Elasticsearch port."
-        )
-        self.parser.add_argument("--index", default="evtx2es", help="Elasticsearch index name.")
-        self.parser.add_argument(
-            "--scheme", default="http", help="Connection scheme (http or https)."
-        )
-        self.parser.add_argument(
-            "--pipeline", default="", help="Elasticsearch ingest pipeline to use."
-        )
-        self.parser.add_argument(
-            "--login",
-            default="",
-            help="Username for Elasticsearch authentication.",
-        )
-        self.parser.add_argument(
-            "--pwd",
-            default="",
-            help="Password for Elasticsearch authentication.",
-        )
-        self.parser.add_argument(
-            "--no-verify-certs",
-            action="store_true",
-            help="Disable TLS certificate verification.",
         )
 
     def __list_evtx_files(self, evtx_files: List[str]):
@@ -147,7 +114,7 @@ class Evtx2esView(BaseView):
             raise SystemExit(1)
 
         if self.args.multiprocess:
-            self.log(f"Multiprocessing enabled ({cpu_count()} workers).", self.args.quiet)
+            self.log(multiprocessing_message(), self.args.quiet)
 
         for evtx_file in evtx_files:
             self.log(f"Importing {evtx_file}...", self.args.quiet)
@@ -155,21 +122,13 @@ class Evtx2esView(BaseView):
             try:
                 Evtx2esPresenter(
                     input_path=evtx_file,
-                    host=self.args.host,
-                    ca_certs=self.args.ca_certs,
-                    port=self.args.port,
-                    index=self.args.index,
-                    scheme=self.args.scheme,
-                    pipeline=self.args.pipeline,
+                    **self._elasticsearch_options(),
                     shift=shift,
-                    login=self.args.login,
-                    pwd=self.args.pwd,
                     is_quiet=self.args.quiet,
                     multiprocess=self.args.multiprocess,
                     chunk_size=int(self.args.size),
                     additional_tags=additional_tags,
                     logger=self.log,
-                    verify_certs=not self.args.no_verify_certs,
                 ).bulk_import()
             except (InputProcessingError, PartialExtractionError) as error:
                 details = (

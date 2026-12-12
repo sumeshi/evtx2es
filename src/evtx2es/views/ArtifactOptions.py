@@ -26,11 +26,4 @@ class ArtifactOptions:
         else:
             shift = None
 
-        # Parse tags
-        additional_tags = None
-        if getattr(self.args, "tags", ""):
-            additional_tags = [
-                tag.strip() for tag in self.args.tags.split(",") if tag.strip()
-            ]
-
-        return shift, additional_tags
+        return shift, self.parse_tags()

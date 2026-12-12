@@ -33,7 +33,7 @@ def test_serial_and_worker_receive_the_same_raw_timedelta(monkeypatch):
     monkeypatch.setattr(
         module,
         "format_record",
-        lambda record, filepath, shift, additional_tags: seen.append(shift) or {},
+        lambda record, filepath, shift, additional_tags, **kwargs: seen.append(shift) or {},
     )
     shift = timedelta(microseconds=125)
 

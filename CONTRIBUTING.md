@@ -33,6 +33,14 @@ $ uv sync --locked
 $ uv run --locked pytest
 ```
 
+### Shared components
+
+This package builds and runs independently. Keep the mirrored extraction,
+output, CLI and Elasticsearch helpers in sync across the four projects.
+With `evtx2es`, `mft2es`, `prefetch2es` and `reg2es` checked out as siblings,
+run `uv run --locked python scripts/check_shared_files.py` from any of them
+to compare the shared files. The check is optional for a standalone checkout.
+
 ### Code Style
 This project uses:
 - **black** for code formatting

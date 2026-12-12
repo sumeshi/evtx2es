@@ -1,6 +1,7 @@
 # coding: utf-8
+from contextlib import ExitStack
 from hashlib import sha1
-from typing import Iterable
+from typing import Callable, Iterable
 
 import orjson
 from elasticsearch import Elasticsearch
@@ -61,8 +62,60 @@ class ElasticsearchUtils:
 
         try:
             success, failed = bulk(
-                self.es, actions(), raise_on_error=False, stats_only=False
+                self.es,
+                actions(),
+                raise_on_error=False,
+                stats_only=False,
+                # Let the helper retry the rejected subset of each response.
+                retry_on_status=(429,),
+                max_retries=3,
+                initial_backoff=1,
+                max_backoff=4,
             )
             return success, failed
         except Exception as error:
             raise Exception(f"Bulk indexing error: {error}") from error
+
+
+def index_batches(
+    client: ElasticsearchUtils,
+    get_batches: Callable[[], Iterable[Iterable[dict]]],
+    index: str,
+    pipeline: str,
+) -> tuple[int, int]:
+    """Own the client and input iterator, stopping on any final bulk failure."""
+    total = batches = 0
+    with ExitStack() as stack:
+        stack.callback(client.close)
+        chunks = get_batches()
+        close = getattr(chunks, "close", None)
+        if close is not None:
+            stack.callback(close)
+        for records in chunks:
+            success, failed = client.bulk_indice(records, index, pipeline)
+            total += success
+            batches += 1
+            if failed:
+                raise RuntimeError(
+                    f"Elasticsearch failed to index {len(failed)} document(s); "
+                    f"{total} indexed before stopping. " + _failure_details(failed)
+                )
+    return total, batches
+
+
+def _failure_details(failed: list) -> str:
+    details = []
+    for item in failed[:3]:
+        for operation, result in item.items():
+            if not isinstance(result, dict):
+                continue
+            error = result.get("error", {})
+            if not isinstance(error, dict):
+                error = {"reason": str(error)}
+            details.append(
+                f"{operation} id={result.get('_id', '?')} "
+                f"status={result.get('status', '?')} "
+                f"{error.get('type', 'error')}: "
+                f"{str(error.get('reason', 'unknown'))[:500]}"
+            )
+    return "; ".join(details)
