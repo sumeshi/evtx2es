@@ -10,16 +10,16 @@ authors = [
 requires-python = ">=3.13"
 
 dependencies = [
-    "certifi>=2026.10.19",
-    "elasticsearch==9.5.1",
+    "certifi>=2026.11.20",
+    "elasticsearch==9.6.1",
     "orjson==3.13.0",
     "tqdm>=4.70.1",
     "urllib3>=2.8.0",
-    "evtx==0.13.1",
+    "evtx==0.17.0",
 ]
 
 [build-system]
-requires = ["hatchling>=1.32.4"]
+requires = ["hatchling>=1.33.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.version]
@@ -27,11 +27,11 @@ path = "src/evtx2es/__about__.py"
 
 [dependency-groups]
 dev = [
-    "black==26.10.1",
-    "flake8>=7.4.1",
-    "mypy==2.4.0",
-    "nuitka[onefile]==4.3",
-    "pytest==9.1.1",
+    "black==26.12.0",
+    "flake8>=7.5.0",
+    "mypy==2.4.1",
+    "nuitka[onefile]==4.4.2",
+    "pytest==9.2.0",
 ]
 
 [project.scripts]

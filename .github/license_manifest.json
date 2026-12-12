@@ -5,7 +5,7 @@
     "idna",
     "anyio",
     "typing-extensions",
-    "six",
+    "tzdata",
     "python-dateutil",
     "certifi",
     "elastic-transport",
@@ -20,8 +20,8 @@
   "fallbacks": [
     {
       "distribution": "evtx",
-      "version": "0.13.1",
-      "path": "LICENSES/evtx-0.13.1.txt"
+      "version": "0.17.0",
+      "path": "LICENSES/evtx-0.17.0.txt"
     }
   ]
 }

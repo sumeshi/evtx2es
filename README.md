@@ -342,13 +342,13 @@ These libraries remain under their original licenses.
 ### Apache-2.0
 
 - [elasticsearch-py / elasticsearch](https://github.com/elastic/elasticsearch-py) — licensed under the Apache License 2.0.
-  - Bundled version: `elasticsearch==9.5.1`
+  - Bundled version: `elasticsearch==9.6.1`
   - License text: https://github.com/elastic/elasticsearch-py/blob/main/LICENSE
 
 ### MIT
 
 - [evtx / pyevtx-rs](https://github.com/omerbenamram/pyevtx-rs) — licensed under the MIT License.
-  - Bundled version: `evtx==0.13.1`
+  - Bundled version: `evtx==0.17.0`
   - License text: https://github.com/omerbenamram/pyevtx-rs/blob/master/pyproject.toml
 
 - [urllib3](https://github.com/urllib3/urllib3) — licensed under the MIT License.
