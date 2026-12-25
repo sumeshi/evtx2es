@@ -3,8 +3,10 @@ from contextlib import ExitStack
 from hashlib import sha1
 from typing import Callable, Iterable
 
+import msgspec
 from elasticsearch import Elasticsearch
 from elasticsearch.helpers import bulk as _es_bulk, expand_action
+from elasticsearch.serializer import JsonSerializer
 
 from .ElasticsearchAdapter import ElasticsearchAdapter
 from .JsonCodec import encode
@@ -13,13 +15,52 @@ _MAX_BULK_ACTIONS = 500
 _MAX_BULK_BYTES = 100 * 1024 * 1024
 
 
+def _is_plain_json(value):
+    """Recognize the artifact types with the same wire encoding in both codecs."""
+    kind = type(value)
+    if kind is str or kind is int or kind is bool or value is None:
+        return True
+    if kind is float:
+        # The client uses Python's float spelling. Keep its exponent notation
+        # and non-finite values, while allowing ordinary epoch timestamps.
+        return msgspec.json.encode(value) == repr(value).encode("ascii")
+    if kind is dict:
+        for key, item in value.items():
+            if type(key) is not str or not _is_plain_json(item):
+                return False
+    elif kind is list:
+        for item in value:
+            if not _is_plain_json(item):
+                return False
+    else:
+        return False
+    return True
+
+
+def _bulk_line(value, serializer):
+    # The stock serializer is stateless. Respect subclasses, instance overrides
+    # and pre-encoded lines without inspecting their contents.
+    if (
+        type(serializer) is JsonSerializer
+        and not vars(serializer)
+        and type(value) is dict
+    ):
+        try:
+            if _is_plain_json(value):
+                return msgspec.json.encode(value)
+        except (ValueError, TypeError, RecursionError, msgspec.EncodeError):
+            # Preserve the client's handling of surrogates and invalid inputs.
+            pass
+    return serializer.dumps(value)
+
+
 def _bulk_chunks(actions, serializer):
     """Bound each helper call to one index request, including both NDJSON lines."""
     chunk = []
     size = 0
     for action in actions:
         header, source = expand_action(action)
-        pair = serializer.dumps(header), serializer.dumps(source)
+        pair = _bulk_line(header, serializer), _bulk_line(source, serializer)
         length = len(pair[0]) + len(pair[1]) + 2
         if chunk and size + length > _MAX_BULK_BYTES:
             yield chunk

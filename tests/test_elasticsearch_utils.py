@@ -1,6 +1,8 @@
 """The transport contract shared by all artifact importers."""
 
 from copy import deepcopy
+from datetime import datetime, timezone
+from decimal import Decimal
 from hashlib import sha1
 import importlib
 from pathlib import Path
@@ -8,6 +10,7 @@ import tomllib
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+from elasticsearch.exceptions import SerializationError
 import msgspec
 import pytest
 
@@ -307,3 +310,59 @@ def test_bulk_short_response_never_reports_success(monkeypatch, retry):
             helper, lambda: [[{"n": n} for n in range(3)]], "events", ""
         )
     assert calls == ([2, 1] if retry else [2])
+
+
+def test_bulk_lines_match_client_bytes_for_nested_artifacts(monkeypatch):
+    serializer = module.JsonSerializer()
+    record = {
+        "名前": ['\x00\r\n\t\x1f\\"\u2028😀', 2**64 - 1, -12, True, False, None],
+        "windows": {"events": [{"message": "測定"}, {}]},
+        "timestamps": {"modified": 1704067200.123456},
+    }
+    action = {"_index": "events", "_id": "abc", "pipeline": "日本語", "_source": record}
+    expected = tuple(serializer.dumps(line) for line in module.expand_action(action))
+
+    encoded = []
+    encode = msgspec.json.encode
+
+    def track(value):
+        if type(value) is dict:
+            encoded.append(value)
+        return encode(value)
+
+    monkeypatch.setattr(msgspec.json, "encode", track)
+    assert list(module._bulk_chunks([action], serializer)) == [[expected]]
+    assert encoded == list(module.expand_action(action))
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        {"nested": [{"n": 1e16}]},
+        {"n": 1e-6},
+        {"n": -0.0},
+        {"n": [float("inf"), float("nan")]},
+        {"amount": Decimal("0.25"), "date": datetime(2025, 1, 2, tzinfo=timezone.utc)},
+        {"field": "\udc80"},
+        {1: "number key"},
+        b'{"raw":true}',
+        '{"raw":true}',
+    ],
+)
+def test_bulk_lines_preserve_client_specific_encoding(value):
+    serializer = module.JsonSerializer()
+    assert module._bulk_line(value, serializer) == serializer.dumps(value)
+
+
+def test_bulk_lines_keep_serialization_errors_and_custom_serializers():
+    class CustomSerializer(module.JsonSerializer):
+        def dumps(self, value):
+            return b"custom"
+
+    record = {"data": [1, "text"]}
+    assert module._bulk_line(record, CustomSerializer()) == b"custom"
+    serializer = module.JsonSerializer()
+    serializer.dumps = lambda value: b"override"
+    assert module._bulk_line(record, serializer) == b"override"
+    with pytest.raises(SerializationError):
+        module._bulk_line({"unsupported": b"bytes"}, module.JsonSerializer())
