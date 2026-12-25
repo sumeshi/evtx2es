@@ -6,7 +6,7 @@ import multiprocessing
 import os
 import sys
 
-import orjson
+import msgspec
 import pytest
 
 from evtx2es.models.Evtx2es import _mp_worker
@@ -46,7 +46,7 @@ def test_datasetdate_reaches_formatter_and_preserves_raw_time(
             for record_id, raw_time in enumerate(raw_times, start=1):
                 assert os.getpid() == caller_pid
                 yield {
-                    "data": orjson.dumps(
+                    "data": msgspec.json.encode(
                         {
                             "Event": {
                                 "System": {
@@ -108,9 +108,9 @@ def test_datasetdate_reaches_formatter_and_preserves_raw_time(
     importlib.import_module(f"evtx2es.views.{view}").entry_point()
 
     if destination == "json":
-        documents = orjson.loads(output.read_bytes())
+        documents = msgspec.json.decode(output.read_bytes())
     elif destination == "jsonl":
-        documents = [orjson.loads(line) for line in output.read_bytes().splitlines()]
+        documents = [msgspec.json.decode(line) for line in output.read_bytes().splitlines()]
     else:
         assert closed == [True]
     # The fixed UTC clock produces a negative 1.75-second shift.

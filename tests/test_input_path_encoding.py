@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-import orjson
+import msgspec
 import pytest
 from evtx import PyEvtxParser
 
@@ -62,7 +62,7 @@ def assert_documents(documents, sources):
         len({ElasticsearchUtils.calc_hash(None, document) for document in documents})
         == 45
     )
-    assert orjson.dumps(documents)
+    assert msgspec.json.encode(documents)
 
 
 @POSIX_BYTES
@@ -112,8 +112,8 @@ def test_native_cli_preserves_filesystem_path_bytes(
         assert result.returncode == 0, result.stderr.decode("utf-8", "backslashreplace")
         payload = output.read_bytes()
         documents.extend(
-            orjson.loads(payload)
+            msgspec.json.decode(payload)
             if output_format == "json"
-            else [orjson.loads(line) for line in payload.splitlines()]
+            else [msgspec.json.decode(line) for line in payload.splitlines()]
         )
     assert_documents(documents, sources)

@@ -11,7 +11,6 @@ import sys
 import zlib
 
 from evtx import PyEvtxParser
-import orjson
 import pytest
 
 from evtx2es import evtx2json
@@ -55,7 +54,7 @@ def test_synthetic_fixture_checksums_and_native_status_types(tmp_path):
     records = list(PyEvtxParser(str(source)).records_json())
     assert len(records) == len(STATUSES)
     for record, expected in zip(records, STATUSES):
-        status = orjson.loads(record["data"])["Event"]["EventData"]["Status"]
+        status = json.loads(record["data"])["Event"]["EventData"]["Status"]
         assert status == expected and type(status) is type(expected)
     assert source.read_bytes() == payload
 
@@ -108,9 +107,9 @@ def test_native_status_cli_preserves_search_values_without_a_status_sidecar(
     assert result.returncode == 0, (result.stdout, result.stderr)
     payload = destination.read_bytes()
     documents = (
-        orjson.loads(payload)
+        json.loads(payload)
         if output_format == "json"
-        else [orjson.loads(line) for line in payload.splitlines()]
+        else [json.loads(line) for line in payload.splitlines()]
     )
     assert_status_documents(documents)
     assert sha256(source.read_bytes()).digest() == before

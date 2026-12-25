@@ -10,6 +10,7 @@ REPOSITORIES = ("evtx2es", "mft2es", "prefetch2es", "reg2es")
 SHARED_FILES = (
     "src/{package}/models/ElasticsearchUtils.py",
     "src/{package}/models/ExtractionUtils.py",
+    "src/{package}/models/JsonCodec.py",
     "src/{package}/presenters/JsonOutput.py",
     "tests/test_shared_extraction.py",
     "src/{package}/views/BaseView.py",
@@ -47,7 +48,7 @@ def main():
     if missing:
         parser.error("Missing sibling repositories: " + ", ".join(missing))
     failures = []
-    common_names = ("certifi", "elasticsearch", "orjson", "tqdm", "urllib3")
+    common_names = ("certifi", "elasticsearch", "msgspec", "tqdm", "urllib3")
     reference_dependencies = None
     reference_tools = None
     for package in REPOSITORIES:

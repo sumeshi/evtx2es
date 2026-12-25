@@ -11,11 +11,11 @@ requires-python = ">=3.13"
 
 dependencies = [
     "certifi>=2026.11.20",
-    "elasticsearch==9.6.1",
-    "orjson==3.13.0",
-    "tqdm>=4.70.1",
-    "urllib3>=2.8.0",
-    "evtx==0.17.0",
+    "elasticsearch==9.6.2",
+    "msgspec==0.23.0",
+    "tqdm>=4.70.2",
+    "urllib3>=2.8.1",
+    "evtx==0.18.0",
 ]
 
 [build-system]
@@ -29,8 +29,8 @@ path = "src/evtx2es/__about__.py"
 dev = [
     "black==26.12.0",
     "flake8>=7.5.0",
-    "mypy==2.4.1",
-    "nuitka[onefile]==4.4.2",
+    "mypy==2.5.0",
+    "nuitka[onefile]==4.4.4",
     "pytest==9.2.0",
 ]
 

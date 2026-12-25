@@ -4,7 +4,7 @@ from copy import deepcopy
 import json
 import math
 
-import orjson
+import msgspec
 import pytest
 
 from evtx2es.models.ElasticsearchUtils import ElasticsearchUtils
@@ -144,8 +144,8 @@ def test_status_changes_ids_from_the_legacy_null_and_previous_duplicate():
 def test_long_status_is_not_truncated_in_json_outputs(status):
     document = format_record(raw_record({"Status": status}), "sample.evtx", None)
 
-    for payload in (orjson.dumps([document]), orjson.dumps(document) + b"\n"):
-        restored = orjson.loads(payload)
+    for payload in (msgspec.json.encode([document]), msgspec.json.encode(document) + b"\n"):
+        restored = msgspec.json.decode(payload)
         result = restored[0] if isinstance(restored, list) else restored
         assert result == document
         text = result["winlog"]["event_data"]["Status"]

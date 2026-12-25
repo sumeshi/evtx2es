@@ -5,7 +5,7 @@ from hashlib import sha1
 import importlib
 from unittest.mock import Mock
 
-import orjson
+import msgspec
 import pytest
 
 from evtx2es.models.ElasticsearchAdapter import ElasticsearchAdapter
@@ -17,7 +17,7 @@ module = importlib.import_module("evtx2es.models.ElasticsearchUtils")
 def status_record(status, record_id=1):
     return format_record(
         {
-            "data": orjson.dumps(
+            "data": msgspec.json.encode(
                 {
                     "Event": {
                         "System": {
@@ -87,7 +87,7 @@ def test_mixed_statuses_use_only_bulk_and_preserve_lazy_sources_ids_and_destinat
             assert action == {
                 "_index": "write-alias",
                 "_id": sha1(
-                    orjson.dumps(document, option=orjson.OPT_SORT_KEYS)
+                    msgspec.json.encode(document, order="sorted")
                 ).hexdigest(),
                 "_source": document,
                 **({"pipeline": pipeline} if pipeline else {}),

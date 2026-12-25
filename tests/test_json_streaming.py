@@ -1,8 +1,8 @@
 """JSON array streaming keeps byte output and atomic failure behavior."""
 
 import importlib
+import json
 
-import orjson
 import pytest
 
 from evtx2es.presenters.Evtx2jsonPresenter import Evtx2jsonPresenter
@@ -48,7 +48,10 @@ def test_streamed_json_matches_complete_array_bytes(tmp_path, monkeypatch, chunk
     presenter.export_json()
 
     documents = [record for chunk in chunks for record in chunk]
-    assert output.read_bytes() == orjson.dumps(documents, option=orjson.OPT_INDENT_2)
+    assert (
+        output.read_bytes()
+        == json.dumps(documents, ensure_ascii=False, indent=2).encode()
+    )
     assert presenter.parse_diagnostics == []
     assert state["parser_closed"]
     assert list(tmp_path.glob(".records.json.*.tmp")) == []
@@ -67,9 +70,10 @@ def test_json_is_written_before_next_chunk_is_requested(tmp_path, monkeypatch, q
             yield [first]
             staged = list(tmp_path.glob(".records.json.*.tmp"))
             assert len(staged) == 1
-            assert staged[0].read_bytes() == orjson.dumps(
-                [first], option=orjson.OPT_INDENT_2
-            )[:-2]
+            assert (
+                staged[0].read_bytes()
+                == json.dumps([first], ensure_ascii=False, indent=2).encode()[:-2]
+            )
             assert output.read_bytes() == b"previous output"
             yield [{"next": True}]
         finally:
@@ -92,8 +96,9 @@ def test_json_is_written_before_next_chunk_is_requested(tmp_path, monkeypatch, q
     monkeypatch.setattr(module, "Evtx2es", Parser)
     Evtx2jsonPresenter(tmp_path / "input.evtx", output, is_quiet=quiet).export_json()
 
-    assert output.read_bytes() == orjson.dumps(
-        [first, {"next": True}], option=orjson.OPT_INDENT_2
+    assert (
+        output.read_bytes()
+        == json.dumps([first, {"next": True}], ensure_ascii=False, indent=2).encode()
     )
     assert all(state.values())
 

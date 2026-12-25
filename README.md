@@ -363,30 +363,27 @@ These libraries remain under their original licenses.
 ### Apache-2.0
 
 - [elasticsearch-py / elasticsearch](https://github.com/elastic/elasticsearch-py) — licensed under the Apache License 2.0.
-  - Bundled version: `elasticsearch==9.6.1`
+  - Bundled version: `elasticsearch==9.6.2`
   - License text: https://github.com/elastic/elasticsearch-py/blob/main/LICENSE
 
 ### MIT
 
 - [evtx / pyevtx-rs](https://github.com/omerbenamram/pyevtx-rs) — licensed under the MIT License.
-  - Bundled version: `evtx==0.17.0`
+  - Bundled version: `evtx==0.18.0`
   - License text: https://github.com/omerbenamram/pyevtx-rs/blob/master/pyproject.toml
 
 - [urllib3](https://github.com/urllib3/urllib3) — licensed under the MIT License.
-  - Bundled version: `urllib3==2.8.0`
+  - Bundled version: `urllib3==2.8.1`
   - License text: https://github.com/urllib3/urllib3/blob/main/LICENSE.txt
 
-### Apache-2.0 OR MIT, with MPL-2.0 components
+### BSD-3-Clause
 
-- [orjson](https://github.com/ijl/orjson) — licensed under Apache-2.0 OR MIT, and contains source code licensed under MPL-2.0.
-  - Bundled version: `orjson==3.13.0`
-  - License text:
-    - https://github.com/ijl/orjson/blob/master/LICENSE-APACHE
-    - https://github.com/ijl/orjson/blob/master/LICENSE-MIT
-    - https://github.com/ijl/orjson/blob/master/LICENSE-MPL-2.0
+- [msgspec](https://github.com/msgspec/msgspec) — licensed under the BSD 3-Clause License.
+  - Bundled version: `msgspec==0.23.0`
+  - License text: https://github.com/msgspec/msgspec/blob/0.23.0/LICENSE
 
 ### MIT and MPL-2.0
 
 - [tqdm](https://github.com/tqdm/tqdm) — licensed under MIT, with MPL-2.0-covered files/components.
-  - Bundled version: `tqdm==4.70.1`
+  - Bundled version: `tqdm==4.70.2`
   - License text: https://github.com/tqdm/tqdm/blob/master/LICENCE

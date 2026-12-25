@@ -5,7 +5,9 @@ from pathlib import Path
 import stat
 from typing import Iterable
 
-import orjson
+import msgspec
+
+from ..models.JsonCodec import encode
 
 
 def output_suffix(output_format: str) -> str:
@@ -46,8 +48,8 @@ def encode_record(record: dict, output_format: str, first: bool = False) -> byte
     """Serialize one record with the indentation of the complete JSON array."""
     if output_format == "json":
         prefix = b"[\n" if first else b",\n"
-        return prefix + orjson.dumps([record], option=orjson.OPT_INDENT_2)[2:-2]
-    return orjson.dumps(record) + b"\n"
+        return prefix + msgspec.json.format(encode([record]), indent=2)[2:-2]
+    return encode(record) + b"\n"
 
 
 def array_end(written: bool) -> bytes:

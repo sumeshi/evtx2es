@@ -4,6 +4,7 @@ from copy import deepcopy
 from hashlib import sha1
 import importlib
 import inspect
+import json
 import os
 from pathlib import Path
 import runpy
@@ -14,7 +15,6 @@ from urllib.parse import unquote, urlsplit
 from uuid import uuid4
 
 from elasticsearch import Elasticsearch
-import orjson
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,7 +22,8 @@ PACKAGE = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["name"
 
 
 def document_id(document):
-    return sha1(orjson.dumps(document, option=orjson.OPT_SORT_KEYS)).hexdigest()
+    data = json.dumps(document, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return sha1(data.encode()).hexdigest()
 
 
 @pytest.fixture(scope="module")

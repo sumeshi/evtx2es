@@ -6,7 +6,7 @@ import logging
 import os
 import re
 
-import orjson
+import msgspec
 from evtx import PyEvtxParser
 
 from .ExtractionUtils import PartialExtractionError  # noqa: F401 - public re-export
@@ -15,6 +15,7 @@ from .ExtractionUtils import (
     display_filesystem_path as _display_filesystem_path,
     validate_chunk_size,
 )
+from .JsonCodec import encode
 from .MultiprocessingUtils import SafeMultiprocessingMixin
 
 
@@ -103,7 +104,7 @@ def generate_chunks(
 
 def _parse_event_data(record: dict) -> dict:
     """Parse and extract event data from raw record."""
-    data = orjson.loads(record.get("data"))
+    data = msgspec.json.decode(record.get("data"))
     event = data["Event"]
     system = event["System"]
 
@@ -144,7 +145,7 @@ def _field_text(value) -> str:
     """Keep strings verbatim and use JSON notation for other source types."""
     if isinstance(value, str):
         return value
-    return orjson.dumps(value, option=orjson.OPT_SORT_KEYS).decode("utf-8")
+    return encode(value, sort_keys=True).decode("utf-8")
 
 
 def _normalize_field_value(
@@ -410,6 +411,9 @@ def process_by_chunk(
                     field_errors=errors,
                 )
             )
+        except msgspec.DecodeError as error:
+            # Preserve the JSON error label in API diagnostics and CLI output.
+            errors = [{"error": f"JSONDecodeError: {error}"}]
         except Exception as error:
             # A skipped record needs only its fatal diagnostic.
             errors = [{"error": f"{type(error).__name__}: {error}"}]

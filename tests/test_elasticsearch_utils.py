@@ -8,7 +8,7 @@ import tomllib
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-import orjson
+import msgspec
 import pytest
 
 PACKAGE = tomllib.loads(
@@ -190,7 +190,7 @@ def test_bulk_retries_only_rejected_items_with_bounded_backoff(
     waits = []
 
     def respond(self, *, operations):
-        batch = [orjson.loads(line) for line in operations]
+        batch = [msgspec.json.decode(line) for line in operations]
         response = statuses[len(requests)]
         requests.append(batch)
         assert len(batch) == 2 * len(response)
@@ -232,7 +232,7 @@ def test_bulk_stops_after_failing_request_within_one_parser_batch(
             yield {"number": number}
 
     def respond(self, *, operations):
-        numbers = [orjson.loads(line)["number"] for line in operations[1::2]]
+        numbers = [msgspec.json.decode(line)["number"] for line in operations[1::2]]
         requests.append(numbers)
         items = []
         for number in numbers:
@@ -269,7 +269,7 @@ def test_bulk_stops_at_byte_boundary_and_reuses_encoded_lines(monkeypatch):
     helper = module.ElasticsearchUtils("localhost", 9200, "http", "", "")
     record = {"name": "日本語"}
     header = {"index": {"_id": helper.calc_hash(record), "_index": "events"}}
-    lines = [orjson.dumps(header), orjson.dumps(record)]
+    lines = [msgspec.json.encode(header), msgspec.json.encode(record)]
     # Two copies would fit if either the newlines or UTF-8 width were ignored.
     monkeypatch.setattr(module, "_MAX_BULK_BYTES", 2 * (sum(map(len, lines)) + 2) - 1)
     try:

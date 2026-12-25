@@ -3,11 +3,11 @@ from contextlib import ExitStack
 from hashlib import sha1
 from typing import Callable, Iterable
 
-import orjson
 from elasticsearch import Elasticsearch
 from elasticsearch.helpers import bulk as _es_bulk, expand_action
 
 from .ElasticsearchAdapter import ElasticsearchAdapter
+from .JsonCodec import encode
 
 _MAX_BULK_ACTIONS = 500
 _MAX_BULK_BYTES = 100 * 1024 * 1024
@@ -95,7 +95,7 @@ class ElasticsearchUtils:
 
     def calc_hash(self, record: dict) -> str:
         """Hash the original document, before Elasticsearch-specific changes."""
-        return sha1(orjson.dumps(record, option=orjson.OPT_SORT_KEYS)).hexdigest()
+        return sha1(encode(record, sort_keys=True)).hexdigest()
 
     def bulk_indice(
         self, records: Iterable[dict], index_name: str, pipeline: str = ""

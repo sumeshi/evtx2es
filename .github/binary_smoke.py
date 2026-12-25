@@ -39,10 +39,9 @@ def prepare(work_dir):
     from importlib.metadata import distribution
     import runpy
 
-    import orjson
-
     fixture = runpy.run_path(str(Path(__file__).with_name("artifact_fixture.py")))
     package = fixture["PACKAGE"]
+    encode = importlib.import_module(f"{package}.models.JsonCodec").encode
     project = distribution(package)
     api = getattr(importlib.import_module(package), fixture["JSON_COMMAND"])
     es_module = importlib.import_module(f"{package}.models.ElasticsearchAdapter")
@@ -78,9 +77,7 @@ def prepare(work_dir):
             raise RuntimeError("Native validation input produced no documents")
         for document in documents:
             # Verification must work with only Python's standard library.
-            if canonical_bytes(document) != orjson.dumps(
-                document, option=orjson.OPT_SORT_KEYS
-            ):
+            if canonical_bytes(document) != encode(document, sort_keys=True):
                 raise RuntimeError("Fixture requires a nonportable JSON hash encoding")
         modes.append(
             {

@@ -1,6 +1,6 @@
 # coding: utf-8
-import orjson
 import importlib
+import json
 from pathlib import Path
 
 import pytest
@@ -12,8 +12,8 @@ from evtx2es.views.Evtx2jsonView import entry_point as e2j
 def get_json_records(path: Path) -> list:
     data = path.read_bytes()
     if path.suffix == ".jsonl":
-        return [orjson.loads(line) for line in data.splitlines()]
-    return orjson.loads(data)
+        return [json.loads(line) for line in data.splitlines()]
+    return json.loads(data)
 
 
 def assert_native_status_is_preserved(records):
