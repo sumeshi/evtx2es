@@ -205,6 +205,10 @@ def _create_normalized_event_data(
     }
 
 
+def _resolve_source(filepath: str) -> tuple[str, str | None]:
+    return _display_filesystem_path(str(Path(filepath).resolve()))
+
+
 def format_record(
     record: dict,
     filepath: str,
@@ -212,6 +216,7 @@ def format_record(
     additional_tags: Union[str, Sequence[str], None] = None,
     *,
     field_errors: Optional[list] = None,
+    _source_info: tuple[str, str | None] | None = None,
 ) -> dict:
     """Format an Event Log record as structured JSON.
 
@@ -364,9 +369,7 @@ def format_record(
     except (KeyError, TypeError, ValueError):
         pass
 
-    source_path, source_path_bytes = _display_filesystem_path(
-        str(Path(filepath).resolve())
-    )
+    source_path, source_path_bytes = _source_info or _resolve_source(filepath)
     result["log"] = {"file": {"path": source_path}}
     if source_path_bytes is not None:
         result["winlog"]["source"] = {"file_path_bytes_hex": source_path_bytes}
@@ -397,6 +400,10 @@ def process_by_chunk(
     """
 
     additional_tags = normalize_tags(additional_tags)
+    if not records:
+        return []
+    # A chunk comes from one file, including any records we cannot normalize.
+    source_info = _resolve_source(filepath)
 
     formatted = []
     for record in records:
@@ -409,6 +416,7 @@ def process_by_chunk(
                     shift=shift,
                     additional_tags=additional_tags,
                     field_errors=errors,
+                    _source_info=source_info,
                 )
             )
         except msgspec.DecodeError as error:
@@ -419,9 +427,7 @@ def process_by_chunk(
             errors = [{"error": f"{type(error).__name__}: {error}"}]
         for detail in errors:
             diagnostic = {
-                "source_file": _display_filesystem_path(str(Path(filepath).resolve()))[
-                    0
-                ],
+                "source_file": source_info[0],
                 "stage": "normalization",
                 **detail,
             }

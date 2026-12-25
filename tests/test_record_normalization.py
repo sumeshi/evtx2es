@@ -34,6 +34,30 @@ def raw_record(record_id):
     }
 
 
+def test_chunk_resolves_source_once_for_records_and_diagnostics(tmp_path, monkeypatch):
+    source = tmp_path / "sample.evtx"
+    expected = str(source.resolve())
+    resolve = Path.resolve
+    calls = []
+
+    def count_resolutions(path, *args, **kwargs):
+        calls.append(path)
+        return resolve(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "resolve", count_resolutions)
+    diagnostics = []
+    records = model.process_by_chunk(
+        [raw_record(1), {"data": "invalid JSON"}, raw_record(3)],
+        str(source),
+        None,
+        on_record_error=diagnostics.append,
+    )
+
+    assert calls == [source]
+    assert [record["log"]["file"]["path"] for record in records] == [expected, expected]
+    assert [item["source_file"] for item in diagnostics] == [expected]
+
+
 @pytest.mark.parametrize(
     "field, output_field",
     [
