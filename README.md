@@ -9,9 +9,7 @@ A command-line tool and Python library for parsing Windows Event Logs and import
 
 Life is too short to process **huge Windows Event Logs** using **pure Python**.  
 **evtx2es** leverages the Rust-based parser [pyevtx-rs](https://github.com/omerbenamram/pyevtx-rs), making it significantly faster than traditional tools.
-It can recover readable records from damaged or partially overwritten `.evtx`
-files that still have a readable EVTX file header. For raw disk images and
-headerless chunks, carve or reconstruct an EVTX file first.
+It can recover records from damaged `.evtx` files with a readable file header.
 
 
 ## Usage
@@ -27,21 +25,6 @@ from evtx2es import evtx2es
 
 evtx2es('/path/to/your/file.evtx')
 ```
-
-Elasticsearch dynamic mapping can cause type conflicts between events. Define the
-destination index and mappings in advance when needed; evtx2es only sends bulk
-requests and does not manage indices or mappings.
-
-### Upgrading from evtx 0.13.1 to 0.17.0
-
-Reimport existing evidence into a **fresh index**. The native parser now
-retains 100 ns timestamp precision in `@timestamp` and `event.created`. For
-example, a time previously shown as `01:47:07.509504Z` may now appear as
-`01:47:07.5095046Z`. Some GUIDs also differ in case or surrounding braces.
-Elasticsearch document IDs are hashes of the complete formatted records, so
-reimporting the same files into an older index can create duplicates. Compare
-record counts and check exact-match GUID queries before switching to the new
-index.
 
 
 ### Arguments
@@ -86,15 +69,13 @@ Elasticsearch errors stop processing.
   (default: False)
 
 --multiprocess, -m:
-  Request multiprocessing even for small inputs (up to four workers).
+  Enable multiprocessing with up to 4 workers.
 
 --no-multiprocess, -M:
-  Disable worker processes, including automatic selection (same as -j 1).
-  Cannot be combined with -m or a worker count above one.
+  Disable multiprocessing (same as -j 1).
 
 --workers N, -j N:
-  Set the maximum number of worker processes. Use 1 for serial processing.
-  This takes precedence over -m and requires a positive integer.
+  Use up to N workers. Overrides -m.
 
 --size:
   Number of records to process per chunk (default: 500)
@@ -115,8 +96,8 @@ Elasticsearch errors stop processing.
   Elasticsearch ingest pipeline to use (default: )
 
 --datasetdate:
-  Shift timestamps based on the latest record's `TimeCreated` value
-  (MM/DD/YYYY.HH:MM:SS, interpreted as UTC). If omitted, timestamps are not shifted.
+  Shift @timestamp by the difference between the current time and the
+  specified UTC date (MM/DD/YYYY.HH:MM:SS).
 
 --tags:
   Comma-separated tags to add to each record (default: no additional tags).
@@ -156,39 +137,7 @@ $ evtx2es /path/to/your/file.evtx --host=localhost --port=9200 --index=foobar --
 ```
 
 TLS verification is enabled by default. For a private CA, use
-`--ca-certs /path/to/ca.pem` on the command line or
-`ca_certs="/path/to/ca.pem"` in Python.
-
-If a Bulk response rejects individual documents with status 429, only those
-documents are retried, after 1, 2 and 4 seconds. A permanent error or exhausted
-retries stop the import before the next chunk is sent, even within one input
-batch. Documents already indexed remain in Elasticsearch.
-
-### Choosing worker processes
-
-`evtx2json` automatically uses up to four workers for
-an EVTX file of at least 16 MiB at the default chunk size (500).
-Other input sizes and custom chunk sizes run serially by default.
-This applies to JSON, JSONL and NDJSON. The Python API keeps its existing
-`multiprocess=False` default.
-
-```bash
-evtx2json Security.evtx -o events.json
-evtx2json Security.evtx -M -o serial.json
-evtx2json Security.evtx -j 4 -o parallel.json
-```
-
-`evtx2es` uses serial parsing by default. Pass `-m` or `-j N` to parallelize
-parsing while keeping Elasticsearch requests in order. The worker count
-is capped by available CPUs and platform limits. Larger pools may increase
-memory use.
-
-The automatic thresholds are performance heuristics. Use `-M` or `-j 1` to
-bypass them when the environment cannot start worker processes.
-These options control Python workers only. Native parsers may use threads.
-
-Parallel results stay in input order. If a worker exits
-unexpectedly, the command fails and preserves any previous JSON output.
+`--ca-certs /path/to/ca.pem`.
 
 
 ## Appendix
@@ -201,8 +150,10 @@ unexpectedly, the command fails and preserves any previous JSON output.
 $ evtx2json /path/to/your/file.evtx -o /path/to/output/target.json
 ```
 
+With the default chunk size (500), `evtx2json` automatically uses up to 4 workers
+for files of at least 16 MiB.
+
 Use `--format jsonl` (or `ndjson`) to write one record per line.
-The default output extension is `.jsonl`:
 
 ```bash
 $ evtx2json /path/to/your/file.evtx --format jsonl
@@ -219,19 +170,6 @@ result: list[dict] = evtx2json('/path/to/your/file.evtx')
 Python APIs raise `PartialExtractionError` on recovered partial results;
 JSON APIs expose completed records in the exception's `records` attribute.
 
-For a short file with a clean, valid header, the converter checks that the
-declared final record and the used portion of each remaining chunk are present.
-Missing unused space alone is harmless. If records are missing, `evtx2json`
-exits 1 and writes the records it recovered. If it recovers none, it preserves
-the previous output file.
-
-`winlog.event_data.ProcessId` accepts integers, optionally signed ASCII decimal
-strings, and hexadecimal strings prefixed with `0x` or `0X`. Whitespace,
-digit separators and other types are invalid. An invalid PID becomes `null`.
-The event is retained and a field diagnostic signals partial extraction.
-Values outside the signed 64-bit range are clamped for indexing.
-`winlog.event_data_original.ProcessId` keeps invalid and clamped strings
-verbatim and stores other original values as JSON text.
 
 ## Output Format Example
 
@@ -301,34 +239,13 @@ The following example uses a sample `.evtx` file from [JPCERT/CC:LogonTracer](ht
 ```
 
 
-## Performance Evaluation (v1.8.0)
+## Performance Evaluation
 
-Performance was evaluated using a sample `.evtx` file from [JPCERT/CC:LogonTracer](https://github.com/JPCERTCC/LogonTracer) (approx. 30MB of binary data).
+`evtx2es` indexed 62,031 events from one 30.1 MiB `.evtx` file in 7.28 seconds
+(median of 5 runs, each with a new index).
 
-```bash
-$ time uv run evtx2es Security.evtx
-Importing Security.evtx...
-1it [00:08,  8.09s/it]
-Bulk import completed: 1 batches processed
-Successfully indexed: 62031 documents
-Import completed successfully.
-
-________________________________________________________
-Executed in    8.60 secs    fish           external
-   usr time    4.85 secs  481.00 micros    4.85 secs
-   sys time    0.40 secs    0.00 micros    0.40 secs
-```
-
-
-### Running Environment
-
-```
-OS: Ubuntu 20.04 (Dev Container on WSL2)
-CPU: Intel Core i5-12400F
-RAM: DDR4 32GB
-```
-
-The tests were conducted within the provided development container, pushing data into a local [Elasticsearch 9.0.2 Docker container](https://hub.docker.com/_/elasticsearch).
+- Debian 13, Python 3.13.5, AMD EPYC 9V74 (4-core CPU quota)
+- Elasticsearch 9.0.2 in a local Docker container (2 CPUs, 2 GiB RAM)
 
 
 ## Installation
