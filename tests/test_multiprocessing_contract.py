@@ -186,5 +186,6 @@ def test_export_without_worker_support(tmp_path, monkeypatch, capsys):
     run("--no-multiprocess")
     serial = destination.read_bytes()
     assert serial.startswith(b"{")
-    run("-j", "1")
-    assert destination.read_bytes() == serial
+    for flags in [("-M",), ("-j", "1")]:
+        run(*flags)
+        assert destination.read_bytes() == serial

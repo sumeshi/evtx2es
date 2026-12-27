@@ -53,6 +53,7 @@ class BaseView(ArtifactOptions, metaclass=ABCMeta):
         )
         mode.add_argument(
             "--no-multiprocess",
+            "-M",
             action="store_true",
             help="Disable worker processes even for large inputs (same as -j 1).",
         )
@@ -69,7 +70,7 @@ class BaseView(ArtifactOptions, metaclass=ABCMeta):
         if args.no_multiprocess:
             if args.workers not in (None, 1):
                 self.parser.error(
-                    "--no-multiprocess cannot be combined with --workers above 1"
+                    "--no-multiprocess/-M requires --workers/-j to be 1 or omitted"
                 )
             args.workers = 1
         return args

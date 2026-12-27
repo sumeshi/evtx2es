@@ -63,7 +63,8 @@ def test_cli_overrides_and_positive_worker_count(tmp_path, monkeypatch, es):
     assert run_command(monkeypatch, tmp_path, 10, "-m", es=es) == 4
     assert run_command(monkeypatch, tmp_path, 10, "-j", "3", es=es) == 3
     assert run_command(monkeypatch, tmp_path, THRESHOLD, "-m", "--workers=1", es=es) == 1
-    assert run_command(monkeypatch, tmp_path, THRESHOLD, "--no-multiprocess", es=es) == 1
+    for flag in ("-M", "--no-multiprocess"):
+        assert run_command(monkeypatch, tmp_path, THRESHOLD, flag, es=es) == 1
     assert run_command(
         monkeypatch, tmp_path, THRESHOLD, "--no-multiprocess", "-j1", es=es
     ) == 1
@@ -75,6 +76,8 @@ def test_cli_overrides_and_positive_worker_count(tmp_path, monkeypatch, es):
 
 @pytest.mark.parametrize("es", [True, False])
 @pytest.mark.parametrize("flags", [
+    ["-m", "-M"],
+    ["-M", "-j2"],
     ["-m", "--no-multiprocess"],
     ["--no-multiprocess", "--multiprocess"],
     ["--no-multiprocess", "-j", "2"],

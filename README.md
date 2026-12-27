@@ -88,7 +88,7 @@ Elasticsearch errors stop processing.
 --multiprocess, -m:
   Request multiprocessing even for small inputs (up to four workers).
 
---no-multiprocess:
+--no-multiprocess, -M:
   Disable worker processes, including automatic selection (same as -j 1).
   Cannot be combined with -m or a worker count above one.
 
@@ -174,7 +174,7 @@ This applies to JSON, JSONL and NDJSON. The Python API keeps its existing
 
 ```bash
 evtx2json Security.evtx -o events.json
-evtx2json Security.evtx --no-multiprocess -o serial.json
+evtx2json Security.evtx -M -o serial.json
 evtx2json Security.evtx -j 4 -o parallel.json
 ```
 
@@ -183,8 +183,8 @@ parsing while keeping Elasticsearch requests in order. The worker count
 is capped by available CPUs and platform limits. Larger pools may increase
 memory use.
 
-The automatic thresholds are performance heuristics. Use `--no-multiprocess`
-or `-j 1` to bypass them when the environment cannot start worker processes.
+The automatic thresholds are performance heuristics. Use `-M` or `-j 1` to
+bypass them when the environment cannot start worker processes.
 These options control Python workers only. Native parsers may use threads.
 
 Parallel results stay in input order. If a worker exits
