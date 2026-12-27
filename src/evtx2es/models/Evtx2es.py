@@ -1,5 +1,6 @@
 # coding: utf-8
 from datetime import datetime, timedelta, timezone
+from functools import partial
 from pathlib import Path
 from typing import List, Generator, Iterable, Union, Any, Optional, Sequence, Callable
 import logging
@@ -442,13 +443,13 @@ def process_by_chunk(
     return formatted
 
 
-def _mp_worker(args):
+def _mp_worker(args, *, collect=None):
     records, filepath, shift, additional_tags = args
     diagnostics = []
     formatted = process_by_chunk(
         records, filepath, shift, additional_tags, diagnostics.append
     )
-    return formatted, diagnostics
+    return (formatted if collect is None else collect(formatted)), diagnostics
 
 
 class Evtx2es(SafeMultiprocessingMixin):
@@ -522,6 +523,8 @@ class Evtx2es(SafeMultiprocessingMixin):
         multiprocess: bool,
         chunk_size: int,
         additional_tags: Union[str, Sequence[str], None] = None,
+        *,
+        worker_collect=None,
     ) -> Generator:
         """Generate chunks of formatted Event Log records.
 
@@ -532,7 +535,7 @@ class Evtx2es(SafeMultiprocessingMixin):
             additional_tags (List[str], optional): Additional tags to add to each record.
 
         Yields:
-            Generator: Yields List[dict].
+            Lists of records, or the result of worker_collect in parallel mode.
         """
 
         validate_chunk_size(chunk_size)
@@ -547,7 +550,10 @@ class Evtx2es(SafeMultiprocessingMixin):
                     chunk_size, self.parser.records_json(), self._record_parse_error
                 )
             )
-            with self.process_results(_mp_worker, tasks) as results:
+            worker = _mp_worker
+            if worker_collect is not None:
+                worker = partial(_mp_worker, collect=worker_collect)
+            with self.process_results(worker, tasks) as results:
                 for formatted, diagnostics in results:
                     self.diagnostics.extend(diagnostics)
                     if formatted:

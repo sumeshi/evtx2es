@@ -5,7 +5,7 @@ from pathlib import Path
 import stat
 import sys
 
-from evtx2es.models.MultiprocessingUtils import multiprocessing_message
+from evtx2es.models.MultiprocessingUtils import cli_workers, multiprocessing_message
 from evtx2es.models.Evtx2es import PartialExtractionError
 from evtx2es.presenters.Evtx2esPresenter import InputProcessingError
 from evtx2es.views.BaseView import BaseView
@@ -20,6 +20,10 @@ class Evtx2esView(BaseView):
         self.args = self.parser.parse_args()
 
     def define_options(self):
+        self.parser.description = (
+            "Parse serially by default. Use -m or -j N to parallelize parsing, "
+            "keeping Elasticsearch requests in order."
+        )
         self._define_elasticsearch_options("evtx2es")
         self.parser.add_argument(
             "evtx_files",
@@ -113,8 +117,9 @@ class Evtx2esView(BaseView):
             print("Error: no EVTX files found.", file=sys.stderr)
             raise SystemExit(1)
 
-        if self.args.multiprocess:
-            self.log(multiprocessing_message(), self.args.quiet)
+        workers = cli_workers(self.args.workers, self.args.multiprocess)
+        if workers > 1:
+            self.log(multiprocessing_message(workers), self.args.quiet)
 
         for evtx_file in evtx_files:
             self.log(f"Importing {evtx_file}...", self.args.quiet)
@@ -125,7 +130,7 @@ class Evtx2esView(BaseView):
                     **self._elasticsearch_options(),
                     shift=shift,
                     is_quiet=self.args.quiet,
-                    multiprocess=self.args.multiprocess,
+                    workers=workers,
                     chunk_size=int(self.args.size),
                     additional_tags=additional_tags,
                     logger=self.log,

@@ -1,7 +1,8 @@
 # coding: utf-8
+from pathlib import Path
 import sys
 
-from evtx2es.models.MultiprocessingUtils import multiprocessing_message
+from evtx2es.models.MultiprocessingUtils import cli_workers, multiprocessing_message
 from evtx2es.models.Evtx2es import PartialExtractionError
 from evtx2es.views.BaseView import BaseView
 from evtx2es.presenters.Evtx2jsonPresenter import Evtx2jsonPresenter
@@ -15,6 +16,10 @@ class Evtx2jsonView(BaseView):
         self.args = self.parser.parse_args()
 
     def define_options(self):
+        self.parser.description = (
+            "Automatically use up to 4 workers for EVTX files of at least 16 MiB"
+            " at the default chunk size (500). Use -j 1 for serial output."
+        )
         self._define_json_options()
         self.parser.add_argument(
             "evtx_file", type=str, help="Input Windows Event Log file."
@@ -26,15 +31,22 @@ class Evtx2jsonView(BaseView):
 
             self.log(f"Converting {self.args.evtx_file}.", self.args.quiet)
 
-            if self.args.multiprocess:
-                self.log(multiprocessing_message(), self.args.quiet)
+            large_export = (
+                self.args.size == self.parser.get_default("size")
+                and Path(self.args.evtx_file).stat().st_size >= 16 * 1024 * 1024
+            )
+            workers = cli_workers(
+                self.args.workers, self.args.multiprocess, auto=large_export
+            )
+            if workers > 1:
+                self.log(multiprocessing_message(workers), self.args.quiet)
 
             Evtx2jsonPresenter(
                 input_path=self.args.evtx_file,
                 output_path=self.args.output_file,
                 shift=shift,
                 is_quiet=self.args.quiet,
-                multiprocess=self.args.multiprocess,
+                workers=workers,
                 chunk_size=int(self.args.size),
                 additional_tags=additional_tags,
                 output_format=self.args.format,

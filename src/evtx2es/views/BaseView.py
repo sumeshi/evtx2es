@@ -33,8 +33,9 @@ class BaseView(ArtifactOptions, metaclass=ABCMeta):
                 "--multiprocess",
                 "-m",
                 action="store_true",
-                help="Enable multiprocessing.",
+                help="Use worker processes even for small inputs. -j takes precedence.",
             )
+            self._define_worker_option()
         self.parser.add_argument(
             "--size",
             "-s",
@@ -46,6 +47,15 @@ class BaseView(ArtifactOptions, metaclass=ABCMeta):
             "--tags",
             default="",
             help="Comma-separated tags to add to each record.",
+        )
+
+    def _define_worker_option(self, help_text=None):
+        self.parser.add_argument(
+            "--workers",
+            "-j",
+            metavar="N",
+            type=positive_int,
+            help=help_text or "Use at most N worker processes (1 for serial processing).",
         )
 
     def _define_elasticsearch_options(self, default_index: str) -> None:

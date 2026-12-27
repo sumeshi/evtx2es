@@ -284,6 +284,39 @@ def verify(work_dir, binary_dir, source=False):
                     ):
                         raise RuntimeError(f"{name}: plugin {plugin!r} missing")
 
+        if manifest["package"] == "reg2es":
+            # Exercise worker startup in the frozen registry exporter too.
+            second = work_dir / "second" / artifact.name
+            second.parent.mkdir(exist_ok=True)
+            shutil.copyfile(artifact, second)
+            payloads = []
+            for workers in (1, 2):
+                case = f"env-workers-{workers}"
+                destination = outputs / (case + ".jsonl")
+                run(
+                    case,
+                    [
+                        *prefixes[manifest["json_command"]],
+                        str(artifact),
+                        str(second),
+                        "--quiet",
+                        "--plugin",
+                        "env",
+                        "-j",
+                        str(workers),
+                        "--format",
+                        "jsonl",
+                        "-o",
+                        str(destination),
+                    ],
+                )
+                payloads.append(destination.read_bytes())
+            if not payloads[0] or payloads[0] != payloads[1]:
+                raise RuntimeError("Serial and parallel env exports differ")
+            summary["cases"].append(
+                {"case": "env-workers", "documents": len(payloads[0].splitlines())}
+            )
+
         with bulk_collector() as (port, captured, errors):
             for mode in manifest["modes"]:
                 timeline = mode["timeline"]
@@ -327,6 +360,11 @@ def verify(work_dir, binary_dir, source=False):
                                 [
                                     *prefixes[manifest["json_command"]],
                                     *arguments,
+                                    *(
+                                        ["-j", "2"]
+                                        if multiprocess and output_format == "jsonl"
+                                        else []
+                                    ),
                                     "--format",
                                     output_format,
                                     "-o",

@@ -108,3 +108,34 @@ def test_windows_worker_limit_and_cli_agree(monkeypatch):
     assert "up to 61 workers" in shared.multiprocessing_message()
     assert "up to 3 workers" in shared.multiprocessing_message(3)
     assert "serially" in shared.multiprocessing_message(1)
+
+
+def test_worker_selection_respects_affinity_and_explicit_precedence(monkeypatch):
+    monkeypatch.setattr(shared.mp, "cpu_count", lambda: 32)
+    monkeypatch.setattr(shared.os, "sched_getaffinity", lambda pid: set(range(8)), raising=False)
+    assert shared.cli_workers(None, False) == 1
+    assert shared.cli_workers(None, False, auto=True) == 4
+    assert shared.cli_workers(None, True) == 4
+    assert shared.cli_workers(1, True, auto=True) == 1
+    assert shared.cli_workers(3, False) == 3
+    assert shared.cli_workers(20, True) == 8
+    monkeypatch.setattr(shared.mp, "cpu_count", lambda: 1)
+    assert shared.cli_workers(None, False, auto=True) == 1
+
+
+def test_worker_cap_is_per_parser_and_obeys_input_limit(monkeypatch):
+    sizes = []
+
+    def factory(*, max_workers, mp_context):
+        sizes.append(max_workers)
+        return ThreadPoolExecutor(max_workers)
+
+    monkeypatch.setattr(shared, "ProcessPoolExecutor", factory)
+    monkeypatch.setattr(shared.mp, "cpu_count", lambda: 8)
+    first = shared.SafeMultiprocessingMixin()
+    second = shared.SafeMultiprocessingMixin()
+    first.worker_cap = 3
+    for runner, limit in [(first, None), (first, 2), (second, None)]:
+        with runner.process_results(abs, [-3, 4], max_workers=limit) as results:
+            assert list(results) == [3, 4]
+    assert sizes == [3, 2, 8]

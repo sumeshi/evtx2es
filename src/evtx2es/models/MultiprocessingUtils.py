@@ -11,6 +11,9 @@ import sys
 class SafeMultiprocessingMixin:
     """Choose the process context and CPU fallback consistently."""
 
+    # An optional per-parser cap. The Python API keeps its original defaults.
+    worker_cap: int | None = None
+
     @staticmethod
     def get_multiprocessing_context() -> mp.context.BaseContext:
         if sys.version_info >= (3, 13) or "pytest" in sys.modules:
@@ -30,7 +33,8 @@ class SafeMultiprocessingMixin:
     @contextmanager
     def process_results(self, process, items, *, max_workers=None):
         """Keep the executor alive only while the caller consumes results."""
-        workers = worker_limit(self.get_cpu_count(), max_workers)
+        workers = worker_limit(self.get_cpu_count(), self.worker_cap)
+        workers = worker_limit(workers, max_workers)
         # Unlike multiprocessing.Pool, the executor fails outstanding futures
         # with BrokenProcessPool when a worker exits without returning a result.
         with ProcessPoolExecutor(
@@ -48,6 +52,30 @@ def worker_limit(cpu_count: int, max_workers: int | None = None) -> int:
         # ProcessPoolExecutor uses WaitForMultipleObjects on Windows.
         workers = min(workers, 61)
     return workers
+
+
+def available_cpus() -> int:
+    """Respect CPU affinity on older Python and interpreter CPU overrides."""
+    cpus = SafeMultiprocessingMixin.get_cpu_count()
+    try:
+        cpus = min(cpus, len(os.sched_getaffinity(0)))
+    except (AttributeError, OSError):
+        pass
+    return max(1, cpus)
+
+
+def automatic_workers() -> int:
+    """Bound memory use and process startup even on large hosts."""
+    return min(4, available_cpus())
+
+
+def cli_workers(requested: int | None, force: bool, *, auto: bool = False) -> int:
+    """Resolve CLI options. One means run on the caller, without a pool."""
+    if requested is not None:
+        return worker_limit(available_cpus(), requested)
+    if force or auto:
+        return automatic_workers()
+    return 1
 
 
 def multiprocessing_message(max_workers: int | None = None) -> str:

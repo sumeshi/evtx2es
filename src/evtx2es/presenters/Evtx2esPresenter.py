@@ -37,6 +37,7 @@ class Evtx2esPresenter:
         logger: Optional[Callable[[str, bool], None]] = None,
         verify_certs: bool = True,
         ca_certs: str | None = None,
+        workers: int | None = None,
     ):
         validate_chunk_size(chunk_size)
         self.input_path = input_path
@@ -49,7 +50,8 @@ class Evtx2esPresenter:
         self.login = login
         self.pwd = pwd
         self.is_quiet = is_quiet
-        self.multiprocess = multiprocess
+        self.workers = workers
+        self.multiprocess = multiprocess if workers is None else workers > 1
         self.chunk_size = chunk_size
         self.additional_tags = additional_tags
         self.logger = logger
@@ -59,6 +61,7 @@ class Evtx2esPresenter:
     def evtx2es(self) -> Generator[List[dict], None, None]:
         try:
             r = Evtx2es(self.input_path)
+            r.worker_cap = self.workers
         except Exception as error:
             raise InputProcessingError(
                 f"Failed to process EVTX input {self.input_path}: {error}"

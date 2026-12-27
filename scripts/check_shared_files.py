@@ -10,6 +10,8 @@ REPOSITORIES = ("evtx2es", "mft2es", "prefetch2es", "reg2es")
 SHARED_FILES = (
     "src/{package}/models/ElasticsearchUtils.py",
     "src/{package}/models/ExtractionUtils.py",
+    "src/{package}/models/MultiprocessingUtils.py",
+    "tests/test_multiprocessing_contract.py",
     "src/{package}/models/JsonCodec.py",
     "src/{package}/presenters/JsonOutput.py",
     "tests/test_shared_extraction.py",
@@ -30,8 +32,8 @@ SHARED_FILES = (
     "scripts/check_shared_files.py",
 )
 MP_FILES = (
-    "src/{package}/models/MultiprocessingUtils.py",
-    "tests/test_multiprocessing_contract.py",
+    "tests/test_cli_workers.py",
+    "src/{package}/presenters/SingleFileOutput.py",
 )
 
 
@@ -112,9 +114,7 @@ def main():
         compare(template, REPOSITORIES)
     for template in MP_FILES:
         compare(template, REPOSITORIES[:3])
-    # Registry exports may stage multiple plugin files. Only MFT adapts its
-    # documents to Elasticsearch mappings.
-    compare("src/{package}/presenters/SingleFileOutput.py", REPOSITORIES[:3])
+    # Only MFT adapts its documents to Elasticsearch mappings.
     compare(
         "src/{package}/models/ElasticsearchAdapter.py",
         ("evtx2es", "prefetch2es", "reg2es"),

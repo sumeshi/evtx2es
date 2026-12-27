@@ -12,10 +12,10 @@ import pytest
 from evtx2es.models.Evtx2es import _mp_worker
 
 
-def _format_in_spawn_worker(arguments):
+def _format_in_spawn_worker(arguments, *, collect=None):
     assert multiprocessing.parent_process() is not None
     assert multiprocessing.get_start_method() == "spawn"
-    return _mp_worker(arguments)
+    return _mp_worker(arguments, collect=collect)
 
 
 @pytest.mark.parametrize("multiprocess", [False, True], ids=["single", "spawn"])

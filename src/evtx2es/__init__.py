@@ -11,7 +11,21 @@ from evtx2es.models.Evtx2es import (
     normalize_shift,
     validate_chunk_size,
 )
-from evtx2es.presenters.Evtx2esPresenter import Evtx2esPresenter
+from . import presenters as presenters
+
+
+def __getattr__(name: str):
+    """Load the Elasticsearch client only for indexing or explicit access."""
+    if name == "Evtx2esPresenter":
+        from .presenters.Evtx2esPresenter import Evtx2esPresenter
+
+        globals()[name] = Evtx2esPresenter
+        return Evtx2esPresenter
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+
+
+def __dir__():
+    return sorted(set(globals()) | {"Evtx2esPresenter"})
 
 
 # for use via python-script!
@@ -78,6 +92,8 @@ def evtx2es(
             Path to a CA certificate bundle for TLS verification.
     """
 
+    from . import Evtx2esPresenter
+
     Evtx2esPresenter(
         input_path=Path(input_path),
         host=host,
@@ -138,3 +154,7 @@ def evtx2json(
     if evtx.diagnostics:
         raise PartialExtractionError(evtx.diagnostics, records)
     return records
+
+
+# Preserve the previous wildcard exports, including the lazy presenter.
+__all__ = [name for name in __dir__() if not name.startswith("_")]

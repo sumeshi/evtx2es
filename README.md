@@ -86,8 +86,11 @@ Elasticsearch errors stop processing.
   (default: False)
 
 --multiprocess, -m:
-  Enable multiprocessing for faster processing.
-  (default: False)
+  Request multiprocessing even for small inputs (up to four workers).
+
+--workers N, -j N:
+  Set the maximum number of worker processes. Use 1 for serial processing.
+  This takes precedence over -m and requires a positive integer.
 
 --size:
   Number of records to process per chunk (default: 500)
@@ -157,7 +160,26 @@ documents are retried, after 1, 2 and 4 seconds. A permanent error or exhausted
 retries stop the import before the next chunk is sent, even within one input
 batch. Documents already indexed remain in Elasticsearch.
 
-With `--multiprocess`, results stay in input order. If a worker exits
+### Choosing worker processes
+
+`evtx2json` automatically uses up to four workers for
+an EVTX file of at least 16 MiB at the default chunk size (500).
+Other input sizes and custom chunk sizes run serially by default.
+This applies to JSON, JSONL and NDJSON. The Python API keeps its existing
+`multiprocess=False` default.
+
+```bash
+evtx2json Security.evtx -o events.json
+evtx2json Security.evtx -j 1 -o serial.json
+evtx2json Security.evtx -j 4 -o parallel.json
+```
+
+`evtx2es` uses serial parsing by default. Pass `-m` or `-j N` to parallelize
+parsing while keeping Elasticsearch requests in order. The worker count
+is capped by available CPUs and platform limits. Larger pools may increase
+memory use.
+
+Parallel results stay in input order. If a worker exits
 unexpectedly, the command fails and preserves any previous JSON output.
 
 
