@@ -71,6 +71,8 @@ def automatic_workers() -> int:
 
 def cli_workers(requested: int | None, force: bool, *, auto: bool = False) -> int:
     """Resolve CLI options. One means run on the caller, without a pool."""
+    if requested == 1:
+        return 1
     if requested is not None:
         return worker_limit(available_cpus(), requested)
     if force or auto:

@@ -13,7 +13,7 @@ class Evtx2jsonView(BaseView):
     def __init__(self):
         super().__init__()
         self.define_options()
-        self.args = self.parser.parse_args()
+        self.args = self._parse_worker_args()
 
     def define_options(self):
         self.parser.description = (
@@ -32,7 +32,9 @@ class Evtx2jsonView(BaseView):
             self.log(f"Converting {self.args.evtx_file}.", self.args.quiet)
 
             large_export = (
-                self.args.size == self.parser.get_default("size")
+                self.args.workers is None
+                and not self.args.multiprocess
+                and self.args.size == self.parser.get_default("size")
                 and Path(self.args.evtx_file).stat().st_size >= 16 * 1024 * 1024
             )
             workers = cli_workers(

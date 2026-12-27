@@ -302,8 +302,7 @@ def verify(work_dir, binary_dir, source=False):
                         "--quiet",
                         "--plugin",
                         "env",
-                        "-j",
-                        str(workers),
+                        *(["--no-multiprocess"] if workers == 1 else ["-j", "2"]),
                         "--format",
                         "jsonl",
                         "-o",
@@ -350,8 +349,10 @@ def verify(work_dir, binary_dir, source=False):
                             *manifest["cli_args"],
                             *flags,
                         ]
-                        if multiprocess:
-                            arguments.append("--multiprocess")
+                        if manifest["multiprocessing"]:
+                            arguments.append(
+                                "--multiprocess" if multiprocess else "--no-multiprocess"
+                            )
                         for output_format in ("json", "jsonl"):
                             case = label + "-" + output_format
                             destination = outputs / (case + "." + output_format)

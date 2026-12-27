@@ -17,7 +17,7 @@ class Evtx2esView(BaseView):
     def __init__(self):
         super().__init__()
         self.define_options()
-        self.args = self.parser.parse_args()
+        self.args = self._parse_worker_args()
 
     def define_options(self):
         self.parser.description = (

@@ -29,12 +29,6 @@ class BaseView(ArtifactOptions, metaclass=ABCMeta):
             "--quiet", "-q", action="store_true", help="Suppress standard output."
         )
         if self.supports_multiprocessing:
-            self.parser.add_argument(
-                "--multiprocess",
-                "-m",
-                action="store_true",
-                help="Use worker processes even for small inputs. -j takes precedence.",
-            )
             self._define_worker_option()
         self.parser.add_argument(
             "--size",
@@ -50,6 +44,18 @@ class BaseView(ArtifactOptions, metaclass=ABCMeta):
         )
 
     def _define_worker_option(self, help_text=None):
+        mode = self.parser.add_mutually_exclusive_group()
+        mode.add_argument(
+            "--multiprocess",
+            "-m",
+            action="store_true",
+            help="Request workers even for small inputs. -j takes precedence.",
+        )
+        mode.add_argument(
+            "--no-multiprocess",
+            action="store_true",
+            help="Disable worker processes even for large inputs (same as -j 1).",
+        )
         self.parser.add_argument(
             "--workers",
             "-j",
@@ -57,6 +63,16 @@ class BaseView(ArtifactOptions, metaclass=ABCMeta):
             type=positive_int,
             help=help_text or "Use at most N worker processes (1 for serial processing).",
         )
+
+    def _parse_worker_args(self):
+        args = self.parser.parse_args()
+        if args.no_multiprocess:
+            if args.workers not in (None, 1):
+                self.parser.error(
+                    "--no-multiprocess cannot be combined with --workers above 1"
+                )
+            args.workers = 1
+        return args
 
     def _define_elasticsearch_options(self, default_index: str) -> None:
         add = self.parser.add_argument

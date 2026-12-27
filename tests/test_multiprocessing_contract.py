@@ -3,6 +3,7 @@
 import importlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import threading
@@ -123,6 +124,12 @@ def test_worker_selection_respects_affinity_and_explicit_precedence(monkeypatch)
     assert shared.cli_workers(None, False, auto=True) == 1
 
 
+def test_forced_serial_never_probes_the_worker_environment(monkeypatch):
+    monkeypatch.setattr(shared, "available_cpus", lambda: pytest.fail("CPU probe"))
+    assert shared.cli_workers(1, False, auto=True) == 1
+    assert shared.cli_workers(1, True) == 1
+
+
 def test_worker_cap_is_per_parser_and_obeys_input_limit(monkeypatch):
     sizes = []
 
@@ -139,3 +146,45 @@ def test_worker_cap_is_per_parser_and_obeys_input_limit(monkeypatch):
         with runner.process_results(abs, [-3, 4], max_workers=limit) as results:
             assert list(results) == [3, 4]
     assert sizes == [3, 2, 8]
+
+
+def test_export_without_worker_support(tmp_path, monkeypatch, capsys):
+    """A failed pool must not publish output or prevent a forced serial run."""
+    fixture = runpy.run_path(str(Path(__file__).parents[1] / ".github/artifact_fixture.py"))
+    source = fixture["create_artifact"](tmp_path / "input")
+    paths = [source]
+    if PACKAGE == "prefetch2es":
+        fixture["create_artifact"](source.parent / "other")
+        paths = [source.parent]
+    if PACKAGE == "reg2es":
+        paths.append(fixture["create_artifact"](tmp_path / "other"))
+    destination = tmp_path / "events.jsonl"
+    destination.write_bytes(b"previous export")
+    command = fixture["JSON_COMMAND"]
+    view = importlib.import_module(f"{PACKAGE}.views.{command.capitalize()}View")
+
+    def run(*flags):
+        argv = [
+            command, *map(str, paths), *fixture["CLI_ARGS"], "-q",
+            "--format", "jsonl", "-o", str(destination), *flags,
+        ]
+        monkeypatch.setattr(sys, "argv", argv)
+        view.entry_point()
+
+    def unavailable(**kwargs):
+        raise PermissionError("worker creation denied")
+
+    monkeypatch.setattr(shared, "available_cpus", lambda: 2)
+    monkeypatch.setattr(shared, "ProcessPoolExecutor", unavailable)
+    with pytest.raises(SystemExit) as error:
+        run("-m")
+    assert error.value.code == 1
+    assert "worker creation denied" in capsys.readouterr().err
+    assert destination.read_bytes() == b"previous export"
+    assert not list(tmp_path.glob(".events.jsonl.*.tmp"))
+
+    run("--no-multiprocess")
+    serial = destination.read_bytes()
+    assert serial.startswith(b"{")
+    run("-j", "1")
+    assert destination.read_bytes() == serial
