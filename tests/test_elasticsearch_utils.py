@@ -336,6 +336,41 @@ def test_bulk_lines_match_client_bytes_for_nested_artifacts(monkeypatch):
 
 
 @pytest.mark.parametrize(
+    "metadata",
+    [
+        {},
+        {"pipeline": '日本語\n"quoted"'},
+        {"pipeline": ""},
+        {"pipeline": "\udc80"},
+        {"_routing": "other-shard"},
+        {"pipeline": "normalize", "_version": 2},
+        {"_op_type": "create"},
+    ],
+)
+def test_index_headers_match_client_order_escaping_and_extra_fields(metadata):
+    serializer = module.JsonSerializer()
+    action = {
+        **metadata,
+        "_source": {"amount": Decimal("0.25"), "float": 1e16},
+        "_index": "events",
+        "_id": "a\\b",
+    }
+    original = deepcopy(action)
+    expected = tuple(serializer.dumps(part) for part in module.expand_action(action))
+    assert module._bulk_lines(action, serializer) == expected
+    assert action == original
+
+
+def test_custom_serializer_receives_both_index_lines():
+    serializer = module.JsonSerializer()
+    serializer.dumps = MagicMock(side_effect=[b"custom-header", b"custom-body"])
+    action = {"_id": "42", "_index": "events", "_source": {"n": 1}}
+    assert module._bulk_lines(action, serializer) == (b"custom-header", b"custom-body")
+    parts = tuple(call.args[0] for call in serializer.dumps.call_args_list)
+    assert parts == module.expand_action(action)
+
+
+@pytest.mark.parametrize(
     "value",
     [
         {"nested": [{"n": 1e16}]},
